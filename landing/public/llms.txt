@@ -1,0 +1,38 @@
+# Markloop
+
+> Markloop is the collaborative canvas for real HTML. Teams pin feedback
+> directly on live elements of an HTML prototype, discuss in threads, and let
+> MCP-native AI agents (Claude, Cursor, or any Model Context Protocol client)
+> read that feedback and apply the fixes as code — vibe design, not pixel
+> pushing. Like Figma, if Figma shipped code.
+
+Markloop closes a continuous design loop: **Mark → Discuss → AI Fix → Verify**.
+
+- **Mark** — click any element on a live HTML prototype and pin feedback
+  exactly where it belongs. Pins anchor to real DOM elements and survive
+  markup changes.
+- **Discuss** — nested threads grow around each pin; teammates, guests and
+  stakeholders align in context. Pin lifecycle: OPEN → IN PROGRESS → APPLIED →
+  VERIFIED (or REOPENED).
+- **AI Fix** — bring your own AI. Scoped API keys let any MCP client read
+  the feedback queue and push fixes autonomously as draft versions.
+- **Verify** — before/after diffs, git-like linear version history
+  (DRAFT → REVIEW → APPROVED/DENIED), rollback and one-click approval.
+
+Other capabilities: workspaces with owner/editor/commenter roles, public
+review links for guests, projects created from a URL, pasted HTML, or
+published directly by an AI agent. Output is production-grade HTML and CSS.
+
+Pricing: free for small teams, no credit card required.
+
+## Site
+
+- [Home](https://markloop.vercel.app/): product overview, features, and the
+  full loop explained (English, Vietnamese and Chinese)
+
+## Key concepts
+
+- "Pinned feedback": comments anchored to live DOM elements
+- "The loop": Mark → Discuss → AI Fix → Verify
+- "MCP-native agents": AI integration via the Model Context Protocol
+- "Vibe design": describe the change in words; AI rewrites the HTML/CSS

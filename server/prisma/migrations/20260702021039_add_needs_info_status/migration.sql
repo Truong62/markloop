@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "AiStatus" ADD VALUE 'NEEDS_INFO';

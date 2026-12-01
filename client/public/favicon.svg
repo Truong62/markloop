@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="loop" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0080F0"/>
+      <stop offset="60%" stop-color="#1C8AF8"/>
+      <stop offset="100%" stop-color="#22D3EE"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="42%" r="62%">
+      <stop offset="0%" stop-color="#1C8AF8" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#1C8AF8" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#1C8AF8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Background: near-black rounded square (inflight-style dark) -->
+  <rect width="1024" height="1024" rx="184" fill="#0B0D10"/>
+  <rect width="1024" height="1024" rx="184" fill="url(#glow)"/>
+
+  <!-- The Loop: feedback -> AI fix -> verify, drawn clockwise with arrowhead -->
+  <path d="M 738.5 472 A 230 230 0 1 1 609.2 303.6"
+        fill="none" stroke="url(#loop)" stroke-width="64" stroke-linecap="round"/>
+
+  <!-- Arrowhead at loop end (tangent ~25deg) -->
+  <g transform="translate(609.2 303.6) rotate(25)">
+    <path d="M -8 -62 L 96 0 L -8 62 Z" fill="#22D3EE"/>
+  </g>
+
+  <!-- The Mark: comment pin at the center of the loop -->
+  <circle cx="512" cy="512" r="86" fill="#FFFFFF"/>
+</svg>

@@ -1,0 +1,838 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum VerificationCodeType {
+  REGISTER
+  FORGOT_PASSWORD
+  LOGIN
+  DISABLE_2FA
+}
+
+enum WorkspaceRole {
+  OWNER
+  EDITOR
+  COMMENTER
+}
+
+enum ProjectMemberRole {
+  EDITOR
+  COMMENTER
+}
+
+enum ProjectVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum ProjectSourceType {
+  URL
+  HTML
+  AI
+}
+
+enum PinStatus {
+  OPEN
+  IN_PROGRESS
+  APPLIED
+  VERIFIED
+  REOPENED
+}
+
+// Trạng thái AI live trên widget ("AI đang sửa…"): null = chưa có hoạt động AI.
+// NEEDS_INFO = agent asked a clarifying question (ask_clarification) and is waiting for the human to reply;
+// the stale-expiry watchdog leaves these alone (they wait indefinitely) and a human reply re-queues the pin.
+enum AiStatus {
+  QUEUED
+  WORKING
+  FINISHING
+  APPLIED
+  FAILED
+  NEEDS_INFO
+}
+
+enum VersionStatus {
+  DRAFT
+  REVIEW
+  APPROVED
+  DENIED
+}
+
+enum ApiKeyScope {
+  PROJECT
+  OWNER
+  MASTER
+}
+
+enum NotificationType {
+  PIN_CREATED
+  COMMENT_CREATED
+  // Người dùng được @mention trong feedback/reply.
+  MENTIONED
+  // AI (agent được tag) đã apply xong / thất bại — báo cho người tag.
+  AI_DONE
+  AI_FAILED
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  MAX
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+}
+
+enum BillingEntityType {
+  USER
+  WORKSPACE
+}
+
+enum FeatureRequestStatus {
+  OPEN
+  PLANNED
+  IN_PROGRESS
+  DONE
+  DECLINED
+}
+
+model User {
+  id                String     @id @default(uuid())
+  email             String     @unique
+  name              String
+  password          String?
+  passwordChangedAt DateTime?
+  phoneNumber       String?
+  avatar            String?
+  totpSecret        String?
+  recoveryCodes     String[]   @default([])
+  status            UserStatus @default(ACTIVE)
+
+  onboarding            Json?
+  onboardingCompletedAt DateTime?
+
+  roleId String
+  role   Role   @relation(fields: [roleId], references: [id])
+
+  devices       Device[]
+  refreshTokens RefreshToken[]
+  oauthAccounts OAuthAccount[]
+
+  ownedWorkspaces  Workspace[]       @relation("WorkspaceOwner")
+  workspaceMembers WorkspaceMember[]
+
+  ownedProjects  Project[]       @relation("ProjectOwner")
+  projectMembers ProjectMember[]
+
+  pins        Pin[]
+  pinComments PinComment[]
+
+  authoredVersions Version[] @relation("VersionAuthor")
+  reviewedVersions Version[] @relation("VersionReviewer")
+
+  apiKeys ApiKey[]
+
+  notifications      Notification[] @relation("NotificationRecipient")
+  actedNotifications Notification[] @relation("NotificationActor")
+
+  subscription Subscription?
+  promoClaims  PromoClaim[]
+
+  featureRequests        FeatureRequest[]
+  featureRequestVotes    FeatureRequestVote[]
+  featureRequestComments FeatureRequestComment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Admin: analytics buckets signups by createdAt; list orders by createdAt desc.
+  @@index([createdAt])
+  @@map("users")
+}
+
+model Role {
+  id          String  @id @default(uuid())
+  name        String  @unique
+  description String  @default("")
+  isActive    Boolean @default(true)
+
+  users User[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("roles")
+}
+
+model Device {
+  id        String  @id @default(uuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent String
+  ip        String
+  isActive  Boolean @default(true)
+
+  fingerprint String?
+  isTrusted   Boolean   @default(false)
+  trustedAt   DateTime?
+
+  refreshTokens RefreshToken[]
+
+  lastActive DateTime @updatedAt
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([userId, fingerprint])
+  @@map("devices")
+}
+
+model RefreshToken {
+  token     String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId  String
+  device    Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model VerificationCode {
+  id         String               @id @default(uuid())
+  email      String
+  code       String
+  type       VerificationCodeType
+  token      String               @unique
+  attempts   Int                  @default(0)
+  verifiedAt DateTime?
+  consumedAt DateTime?
+
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([email, type, createdAt])
+  @@index([expiresAt])
+  @@map("verification_codes")
+}
+
+model OAuthAccount {
+  id                String @id @default(uuid())
+  provider          String
+  providerAccountId String
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("oauth_accounts")
+}
+
+model Workspace {
+  id          String  @id @default(uuid())
+  name        String
+  slug        String  @unique
+  description String?
+
+  ownerId String
+  owner   User   @relation("WorkspaceOwner", fields: [ownerId], references: [id])
+
+  members  WorkspaceMember[]
+  projects Project[]
+  invites  Invite[]
+
+  subscription Subscription?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId])
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id String @id @default(uuid())
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  role WorkspaceRole
+
+  createdAt DateTime @default(now())
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_members")
+}
+
+// Lời mời polymorphic: scope theo workspace HOẶC project (đúng 1 trong 2 set).
+// email-bound (pending cho user chưa có account) HOẶC link reusable (isLink).
+model Invite {
+  id String @id @default(uuid())
+
+  // nullable: invite scope is per workspace OR project.
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  email          String? // null for link invites (anyone with the link can join)
+  role           WorkspaceRole @default(COMMENTER)
+  status         String        @default("pending") // pending | accepted | revoked
+  token          String        @unique
+  isLink         Boolean       @default(false) // reusable "anyone with link can join" invite
+  invitedBy      String?
+  acceptedAt     DateTime?
+  acceptedUserId String?
+  expiresAt      DateTime? // null = never expires; set to bound a leaked invite/link
+
+  createdAt DateTime @default(now())
+
+  // Partial unique indexes (not expressible in Prisma schema — see migration add_partial_unique_indexes):
+  //   invites_workspace_link_pending_key ON ("workspaceId") WHERE "isLink" AND status = 'pending'
+  //   invites_project_link_pending_key   ON ("projectId")   WHERE "isLink" AND status = 'pending'
+  // → at most ONE pending shareable link per workspace/project (getOrCreate*Link catches P2002 and refetches).
+  @@index([workspaceId])
+  @@index([projectId])
+  @@map("invites")
+}
+
+model Project {
+  id   String @id @default(uuid())
+  slug String @unique
+  name String
+
+  sourceType    ProjectSourceType
+  prototypeUrl  String
+  // CSS/SCSS lưu tách riêng (object MinIO), serve qua <link>. null = chưa có / CSS inline trong HTML cũ.
+  cssUrl        String?
+  scssUrl       String?
+  cssLang       String?
+  originalUrl   String?
+  proxyPassword String?
+  thumbnail     String?
+  enabled       Boolean           @default(true)
+  // Gate auto-fix cấp project: true = feedback CHƯA resolve được phơi cho vòng watch_feedback/get_prompt
+  // (mỗi pin còn phải tự opt-in qua Pin.autoFix). Default true = bật cho mọi project; owner tắt trong Settings.
+  allowAutoFix  Boolean           @default(true)
+  // Khi true: mọi Version mới (AI hoặc user) được tạo thẳng APPROVED + publish live, bỏ qua draft→review.
+  // Default false = giữ luồng duyệt thủ công. Owner bật trong Settings.
+  autoApprove   Boolean           @default(false)
+  visibility    ProjectVisibility @default(PRIVATE)
+  // Lần cuối một MCP tool call chạm tới project — nguồn cho badge "Agent online".
+  mcpSeenAt     DateTime?
+
+  // nullable: project có thể thuộc 1 workspace hoặc đứng độc lập.
+  // SET NULL khi xoá workspace → project rớt về độc lập, không mất prototype/pin/version.
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  // nullable: null = pool dùng chung cho guest.
+  ownerId String?
+  owner   User?   @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+
+  members       ProjectMember[]
+  pins          Pin[]
+  versions      Version[]
+  apiKeys       ApiKey[]
+  invites       Invite[]
+  notifications Notification[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId])
+  @@index([ownerId])
+  @@map("projects")
+}
+
+model ProjectMember {
+  id String @id @default(uuid())
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  role ProjectMemberRole
+
+  createdAt DateTime @default(now())
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model Pin {
+  id String @id @default(uuid())
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // nullable: pin được ghim trên version nào.
+  versionId String?
+  version   Version? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+
+  // nullable + authorName cho guest.
+  authorId   String?
+  author     User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  authorName String?
+
+  text         String
+  status       PinStatus @default(OPEN)
+  // Opt-in auto-fix per-pin: null = chưa chọn (KHÔNG eligible — default opt-in), true = người ghim bật
+  // auto-fix cho pin này, false = tắt. Chỉ pin true (+ project.allowAutoFix) mới vào vòng auto-fix.
+  autoFix      Boolean?
+  url          String?
+  anchor       Json?
+  tag          String?
+  snapshotUrl  String?
+  clarityScore Int?
+  // Intent tags do AI gợi ý/ghi (suggest_tags/set_tags qua MCP) để MCP + dashboard chung 1 nguồn.
+  intentTags   Json?
+  // Ảnh đính kèm feedback (paste/đính kèm). Lưu data-URL base64 (đủ cho local/demo; prod chuyển S3 sau).
+  imageUrl     String?
+
+  // @mention trong nội dung: mảng { type:'user'|'agent', id, label, start, length } (structured ref để render chip).
+  mentions Json?
+
+  // Live AI indicator: trạng thái + note tiến độ + thời điểm đổi (widget render timer).
+  aiStatus     AiStatus?
+  aiStatusNote String?
+  aiStatusAt   DateTime?
+  aiAttempts   Int       @default(0)
+  // Người tag agent (kích hoạt AI sửa) — để báo lại khi AI apply xong/thất bại. null = không ai tag.
+  aiRequestedById String?
+
+  comments      PinComment[]
+  verifications Verification[]
+  notifications Notification[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([versionId])
+  // Admin analytics buckets rows by createdAt over a date range (engagement chart).
+  @@index([createdAt])
+  // AI watchdog sweeps by (aiStatus, aiStatusAt) every minute — without this it full-scans pins.
+  @@index([aiStatus, aiStatusAt])
+  // watch_feedback probes max(updatedAt) per project every 2s per connected agent.
+  @@index([projectId, updatedAt])
+  @@map("pins")
+}
+
+model PinComment {
+  id String @id @default(uuid())
+
+  pinId String
+  pin   Pin    @relation(fields: [pinId], references: [id], onDelete: Cascade)
+
+  // self-reference: reply lồng nhiều cấp.
+  parentCommentId String?
+  parentComment   PinComment?  @relation("PinCommentThread", fields: [parentCommentId], references: [id], onDelete: Cascade)
+  replies         PinComment[] @relation("PinCommentThread")
+
+  authorId   String?
+  author     User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  authorName String?
+
+  text     String
+  // Ảnh đính kèm reply (paste). Data-URL base64 (đủ cho local/demo).
+  imageUrl String?
+
+  // @mention trong reply: mảng { type:'user'|'agent', id, label, start, length }.
+  mentions Json?
+
+  // "comment" (reply thường) | "update" (note AI/editor khi apply ở 1 version).
+  kind         String  @default("comment")
+  // Version mà update gắn vào, vd "v1". null cho comment thường.
+  versionLabel String?
+
+  createdAt DateTime @default(now())
+
+  @@index([pinId])
+  @@index([parentCommentId])
+  // Admin analytics buckets rows by createdAt over a date range (engagement chart).
+  @@index([createdAt])
+  // watch_feedback probes max(createdAt) of human comments per project (joined via pinId) every 2s.
+  @@index([pinId, createdAt])
+  @@map("pin_comments")
+}
+
+model Version {
+  id String @id @default(uuid())
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  n        Int
+  name     String?
+  status   VersionStatus @default(DRAFT)
+  htmlUrl  String?
+  htmlHash String?
+  // CSS/SCSS của version, lưu tách riêng (snapshot cùng HTML). Khi duyệt sẽ trỏ project sang các URL này.
+  cssUrl   String?
+  scssUrl  String?
+  cssLang  String?
+
+  authorId String?
+  author   User?   @relation("VersionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  reviewedById String?
+  reviewedBy   User?     @relation("VersionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt   DateTime?
+  reviewNote   String?
+
+  pins          Pin[]
+  verifications Verification[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([projectId, n])
+  @@index([projectId])
+  // Admin analytics buckets rows by createdAt over a date range (engagement chart).
+  @@index([createdAt])
+  @@map("versions")
+}
+
+model Verification {
+  id String @id @default(uuid())
+
+  pinId String?
+  pin   Pin?    @relation(fields: [pinId], references: [id], onDelete: SetNull)
+
+  versionId String?
+  version   Version? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+
+  beforeImg String?
+  afterImg  String?
+  metric    String?
+  pass      Boolean?
+  note      String?
+
+  verifiedAt DateTime @default(now())
+
+  @@index([pinId])
+  @@index([versionId])
+  @@map("verifications")
+}
+
+model Notification {
+  id String @id @default(uuid())
+
+  type NotificationType
+
+  // Người nhận thông báo (member của project, trừ người tạo hành động).
+  userId String
+  user   User   @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Pin liên quan: xoá pin thì thông báo cũng mất theo (không còn gì để mở).
+  pinId String?
+  pin   Pin?    @relation(fields: [pinId], references: [id], onDelete: Cascade)
+
+  // Người tạo hành động; null + actorName "Ẩn danh" khi feedback/comment ẩn danh.
+  actorId   String?
+  actor     User?   @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorName String?
+
+  readAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model ApiKey {
+  id     String  @id @default(uuid())
+  hash   String  @unique
+  prefix String
+  label  String?
+
+  scope ApiKeyScope
+
+  // nullable: scope theo project.
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // nullable: scope theo owner.
+  ownerId String?
+  owner   User?   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  // Khóa cổng MCP chính của user (auto-tạo, scope OWNER, 1/user). Phân biệt với key phụ/per-project.
+  // "1/user" is enforced by a partial unique index (not expressible in Prisma schema — see migration
+  // add_partial_unique_indexes): api_keys_gateway_ownerId_key ON ("ownerId") WHERE "isGateway".
+  isGateway Boolean @default(false)
+
+  // Usage tích lũy cho trang MCP (tool calls + tổng bytes phản hồi). lastUsedAt đã có.
+  toolCalls      Int    @default(0)
+  bytesProcessed BigInt @default(0)
+
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([projectId])
+  @@index([ownerId])
+  @@map("api_keys")
+}
+
+// Định nghĩa quota cho từng tier — seed sẵn; đổi giá/quota không cần migrate data.
+// null = unlimited, 0 = khóa hẳn capability đó.
+model Plan {
+  id            String   @id @default(uuid())
+  tier          PlanTier @unique
+  name          String
+  priceMonthly  Int // cents
+  stripePriceId String?
+
+  maxProjects        Int?
+  maxAiFixesMonthly  Int?
+  maxStorageBytes    BigInt?
+  maxApiKeys         Int?
+  maxSeats           Int?
+  maxConcurrentWatch Int?
+  versionRetention   Int?
+
+  // capability flags resolve nhanh không cần đọc số: { canCreateVersion, canUseAiFix, sso, audit }
+  features Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("plans")
+}
+
+// Subscription gắn vào USER HOẶC WORKSPACE (polymorphic, đúng 1 trong 2 — giống Invite).
+model Subscription {
+  id         String            @id @default(uuid())
+  entityType BillingEntityType
+
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  workspaceId String?    @unique
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  tier   PlanTier
+  status SubscriptionStatus @default(ACTIVE)
+  seats  Int                @default(1)
+
+  stripeCustomerId     String?   @unique
+  stripeSubscriptionId String?   @unique
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean   @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([stripeCustomerId])
+  // Admin revenue analytics filters paying subs by status; also created-at buckets.
+  @@index([status])
+  @@index([createdAt])
+  @@map("subscriptions")
+}
+
+// Usage counter. Cyclic metrics (ai_fixes) use period="YYYY-MM" → reset by switching period.
+// Cumulative metrics (storage_bytes) use period="all".
+model UsageCounter {
+  id         String            @id @default(uuid())
+  entityType BillingEntityType
+  entityId   String // userId hoặc workspaceId
+  metric     String // "ai_fixes" | "images" | "storage_bytes"
+  period     String // "YYYY-MM" | "all"
+  count      BigInt            @default(0)
+
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  @@unique([entityType, entityId, metric, period])
+  @@index([entityType, entityId, period])
+  @@map("usage_counters")
+}
+
+// Processed payment-provider webhook events, keyed by the provider's event id, for idempotency:
+// providers retry and may deliver duplicates, so we short-circuit an event we've already applied.
+model WebhookEvent {
+  id        String   @id // provider event id (e.g. Stripe evt_...)
+  provider  String // "stripe" | "lemon"
+  createdAt DateTime @default(now())
+
+  @@map("webhook_events")
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid())
+  actorId    String
+  action     String
+  targetType String
+  targetId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt(sort: Desc)])
+  @@index([actorId])
+  @@map("admin_audit_logs")
+}
+
+// Booked payments from provider webhooks (Stripe invoices, Lemon orders) — the source of truth for
+// actual collected revenue (vs. the MRR estimate derived from active subscriptions).
+model Payment {
+  id          String            @id @default(uuid())
+  provider    String // "stripe" | "lemon"
+  externalId  String // provider invoice/order id — unique per provider for idempotent inserts
+  entityType  BillingEntityType
+  entityId    String // userId or workspaceId
+  tier        PlanTier?
+  amount      Int // cents
+  currency    String            @default("usd")
+  status      String // "paid" | "refunded" | "failed"
+  periodStart DateTime?
+  periodEnd   DateTime?
+  createdAt   DateTime          @default(now())
+
+  @@unique([provider, externalId])
+  @@index([createdAt(sort: Desc)])
+  @@index([entityType, entityId])
+  @@map("payments")
+}
+
+// The discount code currently advertised on the pricing page banner. Only one row should be active at a
+// time (service enforces this) — the actual discount lives on Lemon Squeezy, this just tracks which one
+// to feature and lets us gate/track per-user claims without re-fetching Lemon on every pricing page load.
+model FeaturedPromo {
+  id              String   @id @default(uuid())
+  lemonDiscountId String
+  code            String
+  title           String
+  message         String
+  backgroundImage String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  claims PromoClaim[]
+
+  @@index([isActive])
+  @@map("featured_promos")
+}
+
+// One row per user per promo they've claimed (had the code emailed to them) — prevents re-showing the
+// banner or re-sending the email once claimed.
+model PromoClaim {
+  id        String   @id @default(uuid())
+  userId    String
+  promoId   String
+  claimedAt DateTime @default(now())
+
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  promo FeaturedPromo @relation(fields: [promoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, promoId])
+  @@map("promo_claims")
+}
+
+model FeatureRequest {
+  id          String               @id @default(uuid())
+  userId      String
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  description String
+  images      String[]             @default([])
+  status      FeatureRequestStatus @default(OPEN)
+  isPublished Boolean              @default(false)
+
+  votes    FeatureRequestVote[]
+  comments FeatureRequestComment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([createdAt])
+  @@index([isPublished])
+  @@map("feature_requests")
+}
+
+model FeatureRequestVote {
+  id        String         @id @default(uuid())
+  requestId String
+  request   FeatureRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+
+  // One vote per user per request — the DB guarantees anti-spam, clicks just toggle the row.
+  @@unique([requestId, userId])
+  @@index([userId])
+  @@map("feature_request_votes")
+}
+
+model FeatureRequestComment {
+  id        String         @id @default(uuid())
+  requestId String
+  request   FeatureRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime       @default(now())
+
+  @@index([requestId])
+  @@index([userId])
+  @@map("feature_request_comments")
+}
+
+// End-user activity events (login, pin.create, comment.create, version.*, ai.fix, project.create, ...).
+// Written fire-and-forget from feature services; read by the admin tracking screen.
+model UserActivityLog {
+  id         String   @id @default(uuid())
+  userId     String
+  action     String
+  targetType String?
+  targetId   String?
+  ip         String?
+  userAgent  String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([action])
+  @@index([createdAt(sort: Desc)])
+  @@map("user_activity_logs")
+}

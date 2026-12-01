@@ -1,0 +1,311 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #090a0b;
+  --color-panel: #0f1012;
+  --color-panel-2: #15161c;
+  --color-line: #1f2025;
+  --color-line-2: #2e3138;
+  --color-accent: #1c8af8;
+  --color-accent-soft: #60adfa;
+  --color-cyan: #22d3ee;
+  --color-pink: #ff2056;
+  --color-violet: #a78bfa;
+  --color-mist: #b9bec7;
+  --color-fog: #e8e9ed;
+  /* hi = high-emphasis text, edge = hairline borders/fills with /alpha —
+     both flip between white (dark) and near-black (light) */
+  --color-hi: #ffffff;
+  --color-edge: #ffffff;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, "PingFang SC",
+    "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", monospace;
+
+  --animate-float: float 7s ease-in-out infinite;
+  --animate-float-slow: float 11s ease-in-out infinite;
+  --animate-marquee: marquee 36s linear infinite;
+  --animate-pulse-ring: pulse-ring 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  --animate-caret: caret 1.1s steps(1) infinite;
+  --animate-drift: drift 26s ease-in-out infinite alternate;
+  --animate-spin-slow: spin-slow 80s linear infinite;
+  /* CSS-driven entrance for above-the-fold hero content — runs on first
+     paint without waiting for the JS bundle to hydrate, so the LCP text
+     is not gated behind framer-motion. opacity+translate only = composited */
+  --animate-rise: rise 0.7s cubic-bezier(0.21, 0.47, 0.32, 0.98) both;
+
+  @keyframes float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
+  @keyframes pulse-ring {
+    0% {
+      box-shadow: 0 0 0 0 rgba(28, 138, 248, 0.45);
+    }
+    70% {
+      box-shadow: 0 0 0 14px rgba(28, 138, 248, 0);
+    }
+    100% {
+      box-shadow: 0 0 0 0 rgba(28, 138, 248, 0);
+    }
+  }
+  @keyframes caret {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0;
+    }
+  }
+  @keyframes spin-slow {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(22px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes drift {
+    from {
+      transform: translate3d(-4%, -2%, 0) scale(1);
+    }
+    to {
+      transform: translate3d(4%, 3%, 0) scale(1.08);
+    }
+  }
+}
+
+/* `light:` variant for one-off light-mode tweaks */
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+/* Theme-dependent pieces of the custom classes below */
+:root {
+  color-scheme: dark;
+  /* alpha for inline accent-tinted fills — stronger in light mode */
+  --tint: 8%;
+  /* raw accent palette for inline-styled art (cards, step icons) */
+  --c-blue: #1c8af8;
+  --c-sky: #60adfa;
+  --c-violet: #a78bfa;
+  --c-cyan: #22d3ee;
+  --c-green: #34d399;
+  --c-pink: #ff2056;
+  --glass-from: rgba(255, 255, 255, 0.04);
+  --glass-to: rgba(255, 255, 255, 0.012);
+  --glass-line: rgba(255, 255, 255, 0.08);
+  --card-from: #101115;
+  --card-to: #0c0d10;
+  --card-line: rgba(255, 255, 255, 0.07);
+  --card-line-hover: rgba(96, 173, 250, 0.28);
+  --grid-line: rgba(255, 255, 255, 0.035);
+  --gradient-start: #ffffff;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --tint: 15%;
+  --c-blue: #0f63c4;
+  --c-sky: #1273e6;
+  --c-violet: #6d28d9;
+  --c-cyan: #0891b2;
+  --c-green: #059669;
+  --c-pink: #be123c;
+  /* warm near-white canvas — cards separate by crisp shadows + warm-neutral
+     hairlines (cool navy lines look muddy on a warm white) */
+  --color-ink: #fffefd;
+  --color-panel: #ffffff;
+  --color-panel-2: #f6f4f1;
+  --color-line: #e9e6e1;
+  --color-line-2: #d4cfc7;
+  --color-accent: #1273e6;
+  --color-accent-soft: #0d5cc2;
+  --color-cyan: #065869;
+  --color-violet: #5b21b6;
+  --color-pink: #9f1239;
+  --color-mist: #2e2c29;
+  --color-fog: #100f0d;
+  --color-hi: #000000;
+  --color-edge: #1a1814;
+  --glass-from: rgba(255, 255, 255, 0.9);
+  --glass-to: rgba(255, 255, 255, 0.7);
+  --glass-line: rgba(26, 24, 20, 0.13);
+  --card-from: #ffffff;
+  --card-to: #fbfaf8;
+  --card-line: rgba(26, 24, 20, 0.12);
+  --card-line-hover: rgba(18, 115, 230, 0.55);
+  --grid-line: rgba(26, 24, 20, 0.06);
+  --gradient-start: #0b0e13;
+}
+
+/* In light mode cards lift off the white canvas with a soft layered shadow */
+html[data-theme="light"] .glow-card {
+  box-shadow:
+    0 1px 2px rgba(26, 24, 20, 0.05),
+    0 4px 10px -2px rgba(26, 24, 20, 0.05),
+    0 14px 36px -12px rgba(26, 24, 20, 0.16);
+}
+html[data-theme="light"] .glow-card::after {
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 0%),
+    rgba(18, 115, 230, 0.09),
+    transparent 65%
+  );
+}
+
+/* Dark island: keeps product mockups / video chrome dark in both themes */
+.dark-island {
+  color-scheme: dark;
+  --tint: 8%;
+  --c-blue: #1c8af8;
+  --c-sky: #60adfa;
+  --c-violet: #a78bfa;
+  --c-cyan: #22d3ee;
+  --c-green: #34d399;
+  --c-pink: #ff2056;
+  --color-ink: #090a0b;
+  --color-panel: #0f1012;
+  --color-panel-2: #15161c;
+  --color-line: #1f2025;
+  --color-line-2: #2e3138;
+  --color-accent: #1c8af8;
+  --color-accent-soft: #60adfa;
+  --color-cyan: #22d3ee;
+  --color-violet: #a78bfa;
+  --color-pink: #ff2056;
+  --color-mist: #b9bec7;
+  --color-fog: #e8e9ed;
+  --color-hi: #ffffff;
+  --color-edge: #ffffff;
+  --glass-from: rgba(255, 255, 255, 0.04);
+  --glass-to: rgba(255, 255, 255, 0.012);
+  --glass-line: rgba(255, 255, 255, 0.08);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--color-ink);
+  color: var(--color-fog);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+::selection {
+  background: rgba(28, 138, 248, 0.35);
+  color: #fff;
+}
+
+/* Gradient headline text */
+.text-gradient {
+  background: linear-gradient(
+    100deg,
+    var(--gradient-start) 30%,
+    var(--color-accent-soft) 60%,
+    var(--color-cyan) 90%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Hairline glass panel */
+.glass {
+  background: linear-gradient(180deg, var(--glass-from), var(--glass-to));
+  border: 1px solid var(--glass-line);
+  backdrop-filter: blur(14px);
+}
+
+/* Card whose border + inner glow brighten on hover — no movement */
+.glow-card {
+  position: relative;
+  background: linear-gradient(180deg, var(--card-from), var(--card-to));
+  border: 1px solid var(--card-line);
+  transition: border-color 0.5s ease;
+}
+.glow-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 0%),
+    rgba(28, 138, 248, 0.13),
+    transparent 65%
+  );
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+.glow-card:hover {
+  border-color: var(--card-line-hover);
+}
+.glow-card:hover::after {
+  opacity: 1;
+}
+
+/* Faint blueprint grid */
+.bg-grid {
+  background-image: linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(
+    ellipse 80% 60% at 50% 0%,
+    #000 30%,
+    transparent 75%
+  );
+}
+
+/* Soft elliptical glow via mask instead of blur() — a 100-130px blur
+   expands the layer by the blur radius and re-blends it every scroll
+   frame, which tanks fps on mobile GPUs; a masked gradient rasterizes
+   once and stays element-sized */
+.mask-fade-radial {
+  -webkit-mask-image: radial-gradient(closest-side, #000 25%, transparent);
+  mask-image: radial-gradient(closest-side, #000 25%, transparent);
+}
+
+.mask-fade-x {
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 12%,
+    #000 88%,
+    transparent
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

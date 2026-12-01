@@ -1,0 +1,12 @@
+node_modules
+.git
+dist
+generated
+.env
+.env.*
+!.env.example
+*.log
+.yarn/cache
+.yarn/install-state.gz
+Dockerfile
+.dockerignore
