@@ -1,12 +1,13 @@
-import { Injectable, type OnModuleDestroy } from '@nestjs/common';
-import { createHash, randomUUID } from 'crypto';
+import { Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'crypto';
 import type { Project } from 'generated/prisma/client';
 import { type BillingContext, PlanService } from 'src/billing/plan.service';
 import { fetchHtml } from 'src/shared/fetch-html';
 import { StorageService } from 'src/storage/storage.service';
 import { type CreateVersionData, VersionRepository } from 'src/version/version.repo';
-import { buildOutline } from './html-outline';
-import { countElements, tagNamesIn, validateHtml } from './html-validate';
+import { countElements, type HtmlValidation, tagNamesIn, validateHtml } from './html-validate';
+import { formatErrorMessage } from './mcp-text';
+import { SourceGuardError } from './mcp.error';
 
 type SourceProject = Pick<Project, 'id' | 'prototypeUrl' | 'cssUrl' | 'scssUrl' | 'cssLang' | 'autoApprove'>;
 
@@ -16,14 +17,9 @@ export interface PatchEdit {
   count?: number;
 }
 
-export class SourceGuardError extends Error {
-  constructor(
-    message: string,
-    readonly hint?: string,
-    readonly extra?: { edit_index?: number; occurrences?: number; find_preview?: string },
-  ) {
-    super(message);
-  }
+export interface PatchEditResult {
+  replaced: number;
+  delta: number;
 }
 
 const PLACEHOLDER_PATTERNS = [
@@ -33,42 +29,34 @@ const PLACEHOLDER_PATTERNS = [
   /\.{3}\s*<\/(?:body|html)>/i,
 ];
 
-const MAX_CHUNK_BYTES = 32_768;
-const MAX_TOTAL_BYTES = 5_000_000;
+export const MAX_CHUNK_BYTES = 32_768;
 const LARGE_FILE_BYTES = 50_000;
-// Abandoned publish_chunked sessions (agent disconnects between start/commit) must self-expire, otherwise the Map leaks forever.
-const CHUNK_SESSION_TTL_MS = 10 * 60 * 1000;
-const CHUNK_SWEEP_INTERVAL_MS = 60 * 1000;
+const PLACEHOLDER_MAX_LENGTH = 1500;
+const MASS_DELETION_MIN_ELEMENTS = 10;
+const MASS_DELETION_KEEP_RATIO = 0.7;
+const SHRINK_GUARD_MIN_LENGTH = 10_000;
+const SHRINK_GUARD_KEEP_RATIO = 0.5;
+const FIND_PREVIEW_LENGTH = 80;
+
+const countOccurrences = (text: string, needle: string): number => {
+  let count = 0;
+  let position = text.indexOf(needle);
+  while (position !== -1) {
+    count++;
+    position = text.indexOf(needle, position + needle.length);
+  }
+  return count;
+};
 
 @Injectable()
-export class McpSourceService implements OnModuleDestroy {
+export class McpSourceService {
+  private readonly logger = new Logger(McpSourceService.name);
+
   constructor(
     private readonly storage: StorageService,
     private readonly versionRepo: VersionRepository,
     private readonly planService: PlanService,
-  ) {
-    // unref → the interval won't keep the process alive (tests/CLI can still exit).
-    this.sweepTimer = setInterval(() => this.sweepExpiredSessions(), CHUNK_SWEEP_INTERVAL_MS);
-    this.sweepTimer.unref?.();
-  }
-
-  onModuleDestroy(): void {
-    clearInterval(this.sweepTimer);
-  }
-
-  private readonly sweepTimer: ReturnType<typeof setInterval>;
-
-  private readonly chunkSessions = new Map<
-    string,
-    { projectId: string; parts: string[]; bytes: number; createdAt: number }
-  >();
-
-  private sweepExpiredSessions(): void {
-    const cutoff = Date.now() - CHUNK_SESSION_TTL_MS;
-    for (const [id, s] of this.chunkSessions) {
-      if (s.createdAt < cutoff) this.chunkSessions.delete(id);
-    }
-  }
+  ) {}
 
   async getCurrentHtml(project: Pick<Project, 'prototypeUrl'>): Promise<string | null> {
     if (!project.prototypeUrl) return null;
@@ -79,27 +67,6 @@ export class McpSourceService implements OnModuleDestroy {
     return createHash('sha256').update(html, 'utf-8').digest('hex');
   }
 
-  async createDraft(project: SourceProject, html: string, name: string) {
-    const billing = await this.planService.resolveContextForProject(project.id);
-    const htmlUrl = await this.storage.uploadHtml(html, billing ?? undefined);
-    try {
-      return await this.versionRepo.createNext({
-        projectId: project.id,
-        name,
-        htmlUrl,
-        htmlHash: this.hashHtml(html),
-        cssUrl: project.cssUrl,
-        scssUrl: project.scssUrl,
-        cssLang: project.cssLang,
-        authorId: null,
-        autoApprove: project.autoApprove ? { reviewedById: null } : undefined,
-      });
-    } catch (e) {
-      await this.discardUpload(htmlUrl);
-      throw e;
-    }
-  }
-
   async createDraftWithStyle(
     project: SourceProject,
     html: string,
@@ -107,34 +74,22 @@ export class McpSourceService implements OnModuleDestroy {
     style: { cssUrl: string | null; scssUrl: string | null; cssLang: string | null },
   ) {
     const billing = await this.planService.resolveContextForProject(project.id);
-    const htmlUrl = await this.storage.uploadHtml(html, billing ?? undefined);
+    const { data, htmlUrl } = await this.prepareDraft({ ...project, ...style }, html, name, billing);
     try {
-      return await this.versionRepo.createNext({
-        projectId: project.id,
-        name,
-        htmlUrl,
-        htmlHash: this.hashHtml(html),
-        ...style,
-        authorId: null,
-        autoApprove: project.autoApprove ? { reviewedById: null } : undefined,
-      });
-    } catch (e) {
+      return await this.versionRepo.createNext(data);
+    } catch (error) {
       await this.discardUpload(htmlUrl);
-      throw e;
+      throw error;
     }
   }
 
-  // Prepare a new version WITHOUT writing to the DB: upload the HTML to storage + hash it, and return the row
-  // data for VersionRepository.createNextTx to insert inside the caller's transaction (atomic apply). Returns
-  // htmlUrl too so the caller can roll back the orphaned object (discardUpload) if that transaction fails.
-  // `billing` gates the storage quota (null = guest pool, no gate). Storage write happens here, BEFORE the tx.
   async prepareDraft(
     project: SourceProject,
     html: string,
     name: string,
     billing: BillingContext | null,
   ): Promise<{ data: CreateVersionData; htmlUrl: string }> {
-    const htmlUrl = await this.storage.uploadHtml(html, billing ?? undefined);
+    const htmlUrl = await this.storage.uploadHtml(html, billing);
     const data: CreateVersionData = {
       projectId: project.id,
       name,
@@ -149,20 +104,17 @@ export class McpSourceService implements OnModuleDestroy {
     return { data, htmlUrl };
   }
 
-  // Roll back an orphaned upload after the DB transaction that would have referenced it failed. Best-effort:
-  // a leftover object is harmless (unreferenced storage; the storage_bytes counter drift is negligible per
-  // recordStorage), so a delete failure must never mask the original error.
   async discardUpload(htmlUrl: string): Promise<void> {
     try {
       await this.storage.deleteByPublicUrl(htmlUrl);
-    } catch {
-      /* orphan object is harmless — swallow */
+    } catch (error) {
+      this.logger.warn(`discardUpload failed for ${htmlUrl}: ${formatErrorMessage(error)}`);
     }
   }
 
   private looksLikePlaceholder(html: string): boolean {
-    if (html.length < 1500) return true;
-    return PLACEHOLDER_PATTERNS.some((p) => p.test(html));
+    if (html.length < PLACEHOLDER_MAX_LENGTH) return true;
+    return PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(html));
   }
 
   // Best-effort internal CAS to prevent lost updates: the agent patches against the baseHtml fetched up front; if a NEW
@@ -186,18 +138,20 @@ export class McpSourceService implements OnModuleDestroy {
   assertSafe(
     currentHtml: string | null,
     newHtml: string,
-    opts: { force?: boolean; fullUpdate?: boolean } = {},
-  ) {
-    // Hard floor — runs even with force:true: there's never a legitimate reason to publish a
-    // placeholder / truncated document, so force must not be able to bypass this.
+    options: { force?: boolean; fullUpdate?: boolean } = {},
+  ): void {
+    const structure = this.assertHardFloor(newHtml);
+    if (options.force) return;
+    this.assertSoftGuards(currentHtml, newHtml, structure, options.fullUpdate);
+  }
+
+  private assertHardFloor(newHtml: string): HtmlValidation {
     if (this.looksLikePlaceholder(newHtml)) {
       throw new SourceGuardError(
         'New HTML looks like a placeholder / truncated (too small or contains "coming soon" / "...</body>").',
         'Recheck the content — this guard cannot be skipped with force.',
       );
     }
-    // Structural integrity — also a hard floor: unbalanced tags or an empty <body> render the page blank,
-    // and force must not be able to ship that (same rationale as the placeholder floor above).
     const structure = validateHtml(newHtml);
     if (!structure.balanced) {
       throw new SourceGuardError(
@@ -205,8 +159,6 @@ export class McpSourceService implements OnModuleDestroy {
         'Balance every tag — a stray/unclosed tag renders the page blank. This guard cannot be skipped with force.',
       );
     }
-    // No <body> at all is just as blank as an empty one — a ≥1500-byte body-less document must not slip
-    // past the placeholder floor above (and force must not be able to ship it either).
     if (!structure.hasBody || structure.bodyEmpty) {
       throw new SourceGuardError(
         structure.hasBody
@@ -215,27 +167,35 @@ export class McpSourceService implements OnModuleDestroy {
         'Keep body content — this guard cannot be skipped with force.',
       );
     }
-    // Soft guards below are intentional-override warnings → force:true skips them.
-    if (opts.force) return;
-    // Mass-deletion guard: element count dropping >30% almost always means an edit ate real content.
-    // Skip on tiny skeletons (<10 elements — e.g. a page that is mostly JSX inside a Babel <script>).
+    return structure;
+  }
+
+  private assertSoftGuards(
+    currentHtml: string | null,
+    newHtml: string,
+    structure: HtmlValidation,
+    isFullUpdate: boolean | undefined,
+  ): void {
     if (currentHtml) {
-      const prevElements = countElements(currentHtml);
-      if (prevElements >= 10 && structure.elementCount < prevElements * 0.7) {
+      const previousElementCount = countElements(currentHtml);
+      if (
+        previousElementCount >= MASS_DELETION_MIN_ELEMENTS &&
+        structure.elementCount < previousElementCount * MASS_DELETION_KEEP_RATIO
+      ) {
         throw new SourceGuardError(
-          `Refusing edit: element count ${prevElements} → ${structure.elementCount} (>30% drop) — likely deleted content by accident.`,
+          `Refusing edit: element count ${previousElementCount} → ${structure.elementCount} (>30% drop) — likely deleted content by accident.`,
           'Make a smaller patch_source edit, or force:true if the removal is intended.',
         );
       }
     }
     const currentSize = currentHtml?.length ?? 0;
-    if (currentSize > 10_000 && newHtml.length < currentSize * 0.5) {
+    if (currentSize > SHRINK_GUARD_MIN_LENGTH && newHtml.length < currentSize * SHRINK_GUARD_KEEP_RATIO) {
       throw new SourceGuardError(
         `Refusing to shrink prototype ${currentSize} → ${newHtml.length} bytes (>50%). You may have accidentally deleted content.`,
         'Use patch_source for small edits, or force:true if you really want to overwrite.',
       );
     }
-    if (opts.fullUpdate && newHtml.length >= LARGE_FILE_BYTES) {
+    if (isFullUpdate && newHtml.length >= LARGE_FILE_BYTES) {
       throw new SourceGuardError(
         `File ${newHtml.length} bytes — too large for a single update_source.`,
         'Use patch_source (find/replace, small payload) or publish_chunked. Or force:true to skip.',
@@ -243,33 +203,24 @@ export class McpSourceService implements OnModuleDestroy {
     }
   }
 
-  applyPatch(
-    html: string,
-    edits: PatchEdit[],
-  ): { html: string; results: { replaced: number; delta: number }[] } {
-    let out = html;
-    const results: { replaced: number; delta: number }[] = [];
-    for (let i = 0; i < edits.length; i++) {
-      const { find, replace } = edits[i];
-      const expected =
-        Number.isInteger(edits[i].count) && (edits[i].count as number) > 0 ? (edits[i].count as number) : 1;
-      let n = 0;
-      let idx = 0;
-      while ((idx = out.indexOf(find, idx)) !== -1) {
-        n++;
-        idx += find.length;
-      }
-      if (n !== expected) {
+  applyPatch(html: string, edits: PatchEdit[]): { html: string; results: PatchEditResult[] } {
+    let patchedHtml = html;
+    const results: PatchEditResult[] = [];
+    for (let index = 0; index < edits.length; index++) {
+      const { find, replace, count } = edits[index];
+      const expectedCount = count !== undefined && Number.isInteger(count) && count > 0 ? count : 1;
+      const occurrences = countOccurrences(patchedHtml, find);
+      if (occurrences !== expectedCount) {
         throw new SourceGuardError(
-          `Edit ${i + 1}: "find" matched ${n} times, expected ${expected}. Aborting the whole batch (atomic).`,
+          `Edit ${index + 1}: "find" matched ${occurrences} times, expected ${expectedCount}. Aborting the whole batch (atomic).`,
           'Add surrounding context so "find" is unique, or adjust count.',
-          { edit_index: i, occurrences: n, find_preview: find.slice(0, 80) },
+          { edit_index: index, occurrences, find_preview: find.slice(0, FIND_PREVIEW_LENGTH) },
         );
       }
-      out = out.split(find).join(replace);
-      results.push({ replaced: expected, delta: (replace.length - find.length) * expected });
+      patchedHtml = patchedHtml.split(find).join(replace);
+      results.push({ replaced: expectedCount, delta: (replace.length - find.length) * expectedCount });
     }
-    return { html: out, results };
+    return { html: patchedHtml, results };
   }
 
   // Compact "blast radius" of a patch for the patch_source response: how big was this edit, structurally.
@@ -300,10 +251,6 @@ export class McpSourceService implements OnModuleDestroy {
     };
   }
 
-  outline(html: string, depth = 4, topClasses = 30) {
-    return buildOutline(html, depth, topClasses);
-  }
-
   readRange(html: string, offset = 0, length = MAX_CHUNK_BYTES) {
     const total = Buffer.byteLength(html, 'utf-8');
     const buf = Buffer.from(html, 'utf-8');
@@ -311,52 +258,5 @@ export class McpSourceService implements OnModuleDestroy {
     const end = Math.min(start + Math.min(length, MAX_CHUNK_BYTES), total);
     const chunk = buf.subarray(start, end).toString('utf-8');
     return { offset: start, length: end - start, total_size: total, has_more: end < total, chunk };
-  }
-
-  startChunk(projectId: string): string {
-    const id = randomUUID();
-    this.chunkSessions.set(id, { projectId, parts: [], bytes: 0, createdAt: Date.now() });
-    return id;
-  }
-
-  appendChunk(sessionId: string, projectId: string, chunk: string) {
-    const s = this.getSession(sessionId, projectId);
-    const size = Buffer.byteLength(chunk, 'utf-8');
-    if (size > MAX_CHUNK_BYTES) throw new SourceGuardError(`Chunk ${size} bytes vượt ${MAX_CHUNK_BYTES}.`);
-    if (s.bytes + size > MAX_TOTAL_BYTES) throw new SourceGuardError(`Tổng vượt ${MAX_TOTAL_BYTES} bytes.`);
-    s.parts.push(chunk);
-    s.bytes += size;
-    return { chunks: s.parts.length, total_bytes: s.bytes };
-  }
-
-  assembleChunk(sessionId: string, projectId: string): string {
-    const s = this.getSession(sessionId, projectId);
-    return s.parts.join('');
-  }
-
-  cancelChunk(sessionId: string, projectId: string): number {
-    const s = this.getSession(sessionId, projectId);
-    const n = s.parts.length;
-    this.chunkSessions.delete(sessionId);
-    return n;
-  }
-
-  dropSession(sessionId: string) {
-    this.chunkSessions.delete(sessionId);
-  }
-
-  chunkLimits() {
-    return { max_chunk_bytes: MAX_CHUNK_BYTES, max_total_bytes: MAX_TOTAL_BYTES };
-  }
-
-  private getSession(sessionId: string, projectId: string) {
-    const s = this.chunkSessions.get(sessionId);
-    if (!s)
-      throw new SourceGuardError(
-        `session_id "${sessionId}" does not exist or has expired (idle > 10 min).`,
-        'Bắt đầu lại bằng publish_chunked action:"start".',
-      );
-    if (s.projectId !== projectId) throw new SourceGuardError('session_id does not belong to this project.');
-    return s;
   }
 }

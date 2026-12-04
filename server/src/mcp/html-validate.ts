@@ -21,8 +21,7 @@ export interface HtmlValidation {
   bodyEmpty: boolean;
 }
 
-// https://html.spec.whatwg.org/#void-elements
-const VOID = new Set([
+export const VOID_ELEMENTS = new Set([
   'area',
   'base',
   'br',
@@ -88,131 +87,141 @@ function isEffectivelyEmpty(s: string): boolean {
   return s.replace(/<!--[\s\S]*?-->/g, '').trim().length === 0;
 }
 
+interface OpenElement {
+  tag: string;
+  contentStart: number;
+}
+
+interface ScanState {
+  html: string;
+  stack: OpenElement[];
+  elementCount: number;
+  hasBody: boolean;
+  bodyEmpty: boolean;
+  error: string | null;
+}
+
+const STOP_SCAN = -1;
+const TAG_NAME_LOOKAHEAD = 80;
+
+const recordError = (state: ScanState, message: string): void => {
+  if (!state.error) state.error = message;
+};
+
+const failScan = (state: ScanState, message: string): number => {
+  recordError(state, message);
+  return STOP_SCAN;
+};
+
+function skipComment(state: ScanState, tokenStart: number): number {
+  const commentEnd = state.html.indexOf('-->', tokenStart + 4);
+  if (commentEnd === -1) return failScan(state, 'unterminated comment (<!-- with no -->)');
+  return commentEnd + 3;
+}
+
+function skipDeclaration(state: ScanState, tokenStart: number): number {
+  const declarationEnd = state.html.indexOf('>', tokenStart + 2);
+  if (declarationEnd === -1) return failScan(state, 'unterminated declaration (<! or <? with no ">")');
+  return declarationEnd + 1;
+}
+
+function closeElement(state: ScanState, tokenStart: number): number {
+  const { html, stack } = state;
+  const tagEnd = html.indexOf('>', tokenStart);
+  if (tagEnd === -1) return failScan(state, 'unterminated end tag (no ">")');
+  const nameMatch = /^[a-zA-Z][a-zA-Z0-9-]*/.exec(html.slice(tokenStart + 2, tagEnd).trim());
+  if (!nameMatch) return tagEnd + 1;
+  const tag = nameMatch[0].toLowerCase();
+  const matchIndex = stack.findLastIndex((open) => open.tag === tag);
+  if (matchIndex === -1) {
+    if (!IMPLIED_CLOSE.has(tag)) recordError(state, `unexpected </${tag}> with no matching open tag`);
+    return tagEnd + 1;
+  }
+  for (let index = stack.length - 1; index > matchIndex; index--) {
+    const open = stack[index];
+    if (!IMPLIED_CLOSE.has(open.tag)) recordError(state, `<${open.tag}> not closed before </${tag}>`);
+    else if (open.tag === 'body' && isEffectivelyEmpty(html.slice(open.contentStart, tokenStart))) {
+      state.bodyEmpty = true;
+    }
+  }
+  if (tag === 'body' && isEffectivelyEmpty(html.slice(stack[matchIndex].contentStart, tokenStart))) {
+    state.bodyEmpty = true;
+  }
+  stack.length = matchIndex;
+  return tagEnd + 1;
+}
+
+function skipRawText(state: ScanState, tag: string, contentStart: number): number {
+  const closeMatch = new RegExp(`</${tag}(?:\\s[^>]*)?>`, 'i').exec(state.html.slice(contentStart));
+  if (!closeMatch) return failScan(state, `unclosed <${tag}>`);
+  return contentStart + closeMatch.index + closeMatch[0].length;
+}
+
+function openElement(state: ScanState, tokenStart: number): number {
+  const { html } = state;
+  const nameMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)/.exec(html.slice(tokenStart, tokenStart + TAG_NAME_LOOKAHEAD));
+  if (!nameMatch) return tokenStart + 1;
+  const tagEnd = findTagEnd(html, tokenStart);
+  if (tagEnd === -1) {
+    return failScan(state, 'unterminated tag or attribute (unclosed quote or missing ">")');
+  }
+  const tag = nameMatch[1].toLowerCase();
+  const isSelfClosed = /\/\s*>$/.test(html.slice(tokenStart, tagEnd + 1));
+  state.elementCount++;
+  if (tag === 'body') state.hasBody = true;
+  const contentStart = tagEnd + 1;
+  if (VOID_ELEMENTS.has(tag) || isSelfClosed) return contentStart;
+  if (RAW_TEXT.has(tag)) return skipRawText(state, tag, contentStart);
+  state.stack.push({ tag, contentStart });
+  return contentStart;
+}
+
+function readToken(state: ScanState, tokenStart: number): number {
+  const { html } = state;
+  if (html.startsWith('<!--', tokenStart)) return skipComment(state, tokenStart);
+  if (html.startsWith('<!', tokenStart) || html.startsWith('<?', tokenStart)) {
+    return skipDeclaration(state, tokenStart);
+  }
+  if (html.startsWith('</', tokenStart)) return closeElement(state, tokenStart);
+  return openElement(state, tokenStart);
+}
+
+function closeRemainingElements(state: ScanState): void {
+  for (const open of state.stack) {
+    if (open.tag === 'body' && isEffectivelyEmpty(state.html.slice(open.contentStart))) {
+      state.bodyEmpty = true;
+    }
+  }
+  if (state.error) return;
+  const stray = state.stack.find((open) => !IMPLIED_CLOSE.has(open.tag));
+  if (stray) recordError(state, `<${stray.tag}> is never closed`);
+}
+
 export function validateHtml(html: string): HtmlValidation {
-  const stack: { tag: string; contentStart: number }[] = [];
-  let elementCount = 0;
-  let hasBody = false;
-  let bodyEmpty = false;
-  let error: string | null = null;
-  const fail = (msg: string) => {
-    if (!error) error = msg;
+  const state: ScanState = {
+    html,
+    stack: [],
+    elementCount: 0,
+    hasBody: false,
+    bodyEmpty: false,
+    error: null,
   };
-
-  const n = html.length;
-  let i = 0;
-  while (i < n) {
-    const lt = html.indexOf('<', i);
-    if (lt === -1) break;
-
-    // Comment — skip its content (may contain fake tags). An unterminated comment swallows the rest of the
-    // document → it can't be validated → treat as a hard structural error, not a silent pass.
-    if (html.startsWith('<!--', lt)) {
-      const end = html.indexOf('-->', lt + 4);
-      if (end === -1) {
-        fail('unterminated comment (<!-- with no -->)');
-        break;
-      }
-      i = end + 3;
-      continue;
-    }
-    // Doctype / CDATA / processing instruction — skip to '>'.
-    if (html.startsWith('<!', lt) || html.startsWith('<?', lt)) {
-      const end = html.indexOf('>', lt + 2);
-      if (end === -1) {
-        fail('unterminated declaration (<! or <? with no ">")');
-        break;
-      }
-      i = end + 1;
-      continue;
-    }
-
-    // End tag.
-    if (html.startsWith('</', lt)) {
-      const gt = html.indexOf('>', lt);
-      if (gt === -1) {
-        fail('unterminated end tag (no ">")');
-        break;
-      }
-      const name = /^[a-zA-Z][a-zA-Z0-9-]*/.exec(html.slice(lt + 2, gt).trim());
-      i = gt + 1;
-      if (!name) continue;
-      const tag = name[0].toLowerCase();
-      let found = -1;
-      for (let k = stack.length - 1; k >= 0; k--) {
-        if (stack[k].tag === tag) {
-          found = k;
-          break;
-        }
-      }
-      if (found === -1) {
-        // Stray close with no matching open. Tolerate implicitly-closeable tags; flag anything else.
-        if (!IMPLIED_CLOSE.has(tag)) fail(`unexpected </${tag}> with no matching open tag`);
-        continue;
-      }
-      // Elements open above the match are implicitly closed here. Optional-close (li/p/…) and structural
-      // html/head/body may be implied-closed; anything else was left unclosed (misnesting). A <body> closed
-      // this way is still checked for emptiness.
-      for (let k = stack.length - 1; k > found; k--) {
-        const open = stack[k];
-        if (!IMPLIED_CLOSE.has(open.tag)) fail(`<${open.tag}> not closed before </${tag}>`);
-        else if (open.tag === 'body' && isEffectivelyEmpty(html.slice(open.contentStart, lt)))
-          bodyEmpty = true;
-      }
-      if (tag === 'body' && isEffectivelyEmpty(html.slice(stack[found].contentStart, lt))) {
-        bodyEmpty = true;
-      }
-      stack.length = found; // pop the match and everything above it
-      continue;
-    }
-
-    // Start tag — must be '<' + a letter, otherwise it's literal text ("a < b").
-    const nameMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)/.exec(html.slice(lt, lt + 80));
-    if (!nameMatch) {
-      i = lt + 1;
-      continue;
-    }
-    const tagEnd = findTagEnd(html, lt);
-    if (tagEnd === -1) {
-      // No closing '>' before EOF — an unclosed tag or an unterminated quoted attribute. Hard error: without
-      // this the tokenizer would stop and validate only the prefix, reporting a broken document as "balanced".
-      fail('unterminated tag or attribute (unclosed quote or missing ">")');
-      break;
-    }
-    const tag = nameMatch[1].toLowerCase();
-    const selfClosed = /\/\s*>$/.test(html.slice(lt, tagEnd + 1));
-    elementCount++;
-    if (tag === 'body') hasBody = true;
-    i = tagEnd + 1;
-
-    if (VOID.has(tag) || selfClosed) {
-      continue; // no close expected
-    }
-    if (RAW_TEXT.has(tag)) {
-      // Consume opaque content up to the matching close tag (handles JSX/JS `<` inside safely).
-      const closeRe = new RegExp(`</${tag}(?:\\s[^>]*)?>`, 'i');
-      const m = closeRe.exec(html.slice(i));
-      if (!m) {
-        fail(`unclosed <${tag}>`);
-        break;
-      }
-      i += m.index + m[0].length;
-      continue;
-    }
-    stack.push({ tag, contentStart: i });
+  let cursor = 0;
+  while (cursor < html.length) {
+    const tokenStart = html.indexOf('<', cursor);
+    if (tokenStart === -1) break;
+    const nextCursor = readToken(state, tokenStart);
+    if (nextCursor === STOP_SCAN) break;
+    cursor = nextCursor;
   }
-
-  // At EOF, html/head/body (and optional-close tags) may be implicitly closed. Evaluate an implicitly-closed
-  // <body> for emptiness too, so omitting </body></html> can't slip an empty body past the floor. Anything
-  // else still open was never closed → unbalanced.
-  for (const el of stack) {
-    if (el.tag === 'body' && isEffectivelyEmpty(html.slice(el.contentStart, n))) bodyEmpty = true;
-  }
-  if (!error) {
-    const stray = stack.find((el) => !IMPLIED_CLOSE.has(el.tag));
-    if (stray) fail(`<${stray.tag}> is never closed`);
-  }
-
-  return { balanced: error === null, error, elementCount, hasBody, bodyEmpty };
+  closeRemainingElements(state);
+  return {
+    balanced: state.error === null,
+    error: state.error,
+    elementCount: state.elementCount,
+    hasBody: state.hasBody,
+    bodyEmpty: state.bodyEmpty,
+  };
 }
 
 export function countElements(html: string): number {

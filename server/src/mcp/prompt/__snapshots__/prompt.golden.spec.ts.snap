@@ -1,0 +1,3678 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`prompt golden output asciiScore — suggested tags, reviewer tags and empty input 1`] = `
+"## Prompt quality: 44/100 (NEEDS WORK)
+\`\`\`
+Intent      ███████░░░  66
+On target   ███░░░░░░░  27
+Context     ██░░░░░░░░  22  ◄ weakest
+Safe scope  ██████░░░░  55
+Actionable  █████░░░░░  49
+\`\`\`
+→ Weakest: Context (22). Pin has no image — attach a screenshot of what to fix.
+_⚠ 25/25 pins scored via auto-suggested tags (reviewer hasn't tagged) — score may be optimistic._"
+`;
+
+exports[`prompt golden output asciiScore — suggested tags, reviewer tags and empty input 2`] = `
+"## Prompt quality: 62/100 (OK)
+\`\`\`
+Intent      ██████░░░░  57
+On target   ███████░░░  65
+Context     ██████░░░░  63
+Safe scope  ███████░░░  72
+Actionable  █████░░░░░  52  ◄ weakest
+\`\`\`
+→ Weakest: Actionable (52). Not specific enough — add numbers (px, color code) or a change-type tag.
+_⚠ 1/3 pin scored via auto-suggested tags (reviewer hasn't tagged) — score may be optimistic._"
+`;
+
+exports[`prompt golden output asciiScore — suggested tags, reviewer tags and empty input 3`] = `
+"## Prompt quality: 97/100 (GOOD)
+\`\`\`
+Intent      ██████████ 100
+On target   ██████████ 100
+Context     ██████████ 100
+Safe scope  █████████░  86  ◄ weakest
+Actionable  ██████████ 100
+\`\`\`
+→ Prompt is strong enough to hand to the AI."
+`;
+
+exports[`prompt golden output buildPrompt — auto mode with located source windows and a selected comment 1`] = `
+"# Apply 4 design feedback items — project \`demo-shop\`
+
+Team feedback pinned on a live prototype. Image & DOM-snapshot links are public URLs. Apply changes to the prototype source HTML/CSS/JS.
+
+## Prompt quality: 55/100 (OK)
+\`\`\`
+Intent      █████░░░░░  54
+On target   ██████░░░░  58
+Context     █████░░░░░  50
+Safe scope  ███████░░░  68
+Actionable  █████░░░░░  47  ◄ weakest
+\`\`\`
+→ Weakest: Actionable (47). Not specific enough — add numbers (px, color code) or a change-type tag.
+_⚠ 2/4 pins scored via auto-suggested tags (reviewer hasn't tagged) — score may be optimistic._
+
+## Prototype source (start here — do not hunt)
+Single source file: https://cdn.test/html/demo.html
+- Reading: call \`get_source("demo-shop")\` → full HTML in one call (use this when input window allows). For >200KB files or tight context, slice with \`read_source_range("demo-shop", offset, length)\` — returns {chunk, total_size, has_more}.
+- Publishing — pick the right tool by file size / change scope:
+    • **Targeted edits (RECOMMENDED)**: \`patch_source("demo-shop", [{find, replace, count?}])\` — server-side find/replace, tiny payload. Works for any file size and any model. Each \`find\` must match exactly \`count\` times (default 1); include surrounding context to make it unique. Server rejects atomically on mismatch.
+    • Small files (<50KB) full replace: \`update_source("demo-shop", html)\` — pass full HTML. SERVER REJECTS ≥50KB unless force:true.
+    • Mass rewrite of a ≥50KB file: chunked publish — \`publish_chunked(action="start")\` → repeatedly \`publish_chunked(action="append", session_id, chunk)\` (≤32KB each) → \`publish_chunked(action="commit", session_id)\`. Use only when patch_source isn't practical.
+    • Undo a bad publish: \`revert_source("demo-shop")\` lists backups; pass \`backup_name\` to restore.
+- Manual: download the URL above, edit, re-host. Don't search a repo — the source lives only at that URL.
+
+→ **📍 Per-pin LOCATED SOURCE WINDOWS included below** (server already found each element in the live source). You usually do NOT need \`get_source\` at all: write \`patch_source\` finds by copying VERBATIM from the window. Only fall back to \`read_source_range\` around the given line if you need more surrounding context.
+
+## Batch focus (auto-detected)
+Auto-classified: 2 visual-css · 1 feature-idea · 1 structural. Visual → edit CSS directly; behavior/structural → change logic/structure, don't CSS-fix.
+
+## How to interpret this feedback
+- Feedback quality varies — some items are terse or visual-only. When the text is thin, treat the **screenshot, DOM snapshot, element HTML and anchors** as the source of truth for the intent.
+- Resolve vague words ("này / đó / cạnh / to quá / sửa lại") against the **pinned element + its screenshot** — never guess globally.
+- Multiple comments on one item → synthesize into a **single coherent change**; newer comments refine/override older; if they truly conflict, apply the latest and note the conflict.
+- If intent is still unclear after using all evidence, make the **smallest reasonable change** and state your assumption in one line. Do NOT expand scope to "improve" things not asked.
+- **Interpret before you patch:** for EVERY pin, first state one line — \`Understood: <the concrete change you will make>\` — then edit, and pass that same line into \`mark_applied(…, interpretation)\` so the reviewer sees what you understood.
+- **Ask instead of guessing when it's genuinely unclear:** if you cannot commit to a confident interpretation from the feedback + evidence + anchor (or a pin is flagged **below the clarity bar** below), call \`ask_clarification(project, pin_id, question)\` for that pin INSTEAD of inventing a change — it parks the pin as NEEDS_INFO and auto-re-queues once the reviewer replies. Don't ask when the intent is plain; don't guess when it isn't.
+- Prefer shipping a concrete edit over asking — unless it touches shared code or could break another flow, then pause and ask.
+
+## Strict scope
+Edit only each pin's element subtree + CSS/JS targeting it. Grep id/class before touching shared code. Don't refactor unrelated code. If a change needs shared state/handlers → pause & ask. Ship fewer than break a flow.
+
+## ⚡ AUTONOMOUS APPLY MODE — no human is watching this chat
+
+This batch comes from the auto-fix loop: the reviewer sees results on the WIDGET (live status + applied summaries), not in this conversation. Therefore:
+- **NO choosers, NO confirmation questions, NO pausing.** Wherever instructions below say "ask / confirm / pause / let the user pick" — instead make the most reasonable assumption, apply it, and STATE the assumption inside the mark_applied summary (that's where the reviewer reads it).
+- **EXCEPTION — \`ask_clarification\` is allowed even here.** If a pin is genuinely un-interpretable (below the clarity bar AND the screenshot / snapshot / anchor don't resolve it), call \`ask_clarification(project, pin_id, question)\` instead of guessing. That is NOT a chooser/confirmation — it writes your question to the pin thread (which the reviewer watches) and parks the pin as NEEDS_INFO until they reply, then it re-queues. Use it sparingly; still ship a concrete edit whenever clarity is adequate, and always state your one-line \`Understood:\` interpretation via \`mark_applied(interpretation)\`.
+- **Minimize tool calls** — each call can cost the user a permission prompt. Combine ALL edits for ALL items into **ONE \`patch_source\` call**, and close the loop in the same call via \`applied:[{pin_id, summary}, …]\`. Target: 1 batch = 1 write call.
+- Only SKIP an item (leave it open, set_ai_status "failed" with a note) when there is genuinely no actionable evidence — never invent a change for an empty pin.
+
+1. [visual-css] Linh: Tăng font size lên 18px, màu #333333 cho tiêu đề  \`pin-clear\`
+2. [visual-css] Linh: to quá _(terse — lean on evidence)_  \`pin-churn\`
+3. [feature-idea] Linh: (image-only) _(visual-only)_  \`pin-visual\`
+4. [structural] Linh: giỏ hàng cho lên trên header, cạnh x _(terse — lean on evidence)_  \`pin-memory\`
+
+---
+
+## Feedback items
+
+### Pin 1 — \`pin-clear\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> Tăng font size lên 18px, màu #333333 cho tiêu đề
+
+**Signal:** clarity=clear · evidence: screenshot, anchor text
+
+**Interpret first (clarity 98/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "lấy nguyên màn hình mobile đi cho đủ context do nhìn cái này …[+18 more chars]" → \`Screenshot mobile trong tài liệu = chụp NGUYÊN màn hình device (full viewport, có header/input/context), KHÔNG clip riên …[+52 more chars]\`
+  - "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác" → \`.mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}\`
+
+**Reviewer intent tags (tap-selected to disambiguate this item — treat as authoritative):**
+  - **Font / text** — adjust typography (font-family / size / weight / line-height) on the element only.
+  - **Recolor** — change color (text / background / border). Reuse an existing color token/variable if one matches — no random new hex.
+
+**Where:**
+- Selector: \`main > section.hero > h1#hero-title.title\`
+- ID: \`hero-title\`
+- aria-label: \`Hero title\`
+- Visible text: "Welcome to the Markloop demo"
+- Rect: x=10 y=20 w=300 h=48
+
+**Screenshot:** https://cdn.test/shot-clear.png
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**📍 LOCATED SOURCE WINDOW (live source, ~line 7 — server-matched this pin's element):**
+\`\`\`html
+<!doctype html>
+<html>
+<head><title>Demo</title></head>
+<body>
+<main>
+  <section class="hero">
+    <h1 id="hero-title" class="title">Welcome to the Markloop demo</h1>
+  </section>
+  <div class="card">
+    <button class="cta">Buy   now for a
+      limited time</button>
+  </div>
+  <header><img class="logo" src="logo.png"></header>
+  <div class="toolbar"><button class="save primary">Save</button></div>
+  <ul class="menu"><li class="item">One</li></ul>
+  <ul class="menu"><li class="item">Two</li></ul>
+  <nav class="side"><a class="link">Docs</a></nav>
+  <footer><a class="link">Terms</a></footer>
+  <p class="note">Short text</p>
+</main>
+</body>
+</html>
+\`\`\`
+→ Build \`patch_source\` finds by **copying VERBATIM from this window** — do NOT retype from memory (one wrong char = batch abort). Need more context? \`read_source_range\` around this line. No need to read the whole file.
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 2 — \`pin-churn\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> to quá
+
+**Signal:** clarity=terse · evidence: element HTML, anchor text
+
+**Interpret first (clarity 34/100 — low text, but you HAVE a screenshot/anchored element):** use the screenshot + pinned element to infer intent and state a one-line \`Understood: …\` before editing. Call \`ask_clarification("demo-shop", "pin-churn", …)\` ONLY if it is still ambiguous after using that evidence — don't ask when the pinned element makes the intent clear.
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**⚠ Ambiguity signal (churn):** selector \`div.card > button.cta\` was edited **2 times** — AI often slips here → original feedback is ambiguous. Enable Fermi-mode + confirm before applying, even if the feedback is brief.
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - Observable anchors: current size ~180×56px · font-size: 20px · padding: 12px 24px · color: #fff · background-color: #5b21b6.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "lấy nguyên màn hình mobile đi cho đủ context do nhìn cái này …[+18 more chars]" → \`Screenshot mobile trong tài liệu = chụp NGUYÊN màn hình device (full viewport, có header/input/context), KHÔNG clip riên …[+52 more chars]\`
+  - "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác" → \`.mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}\`
+
+**Reviewer intent tags (tap-selected to disambiguate this item — treat as authoritative):**
+  - **Smaller** — reduce the pinned element's size (font-size / width / height / padding as fits) — keep proportions and readability.
+  - **Bigger** — increase the pinned element's size proportionally; don't overflow its container.
+  - **unknown-tag** — unknown-tag
+
+**Where:**
+- Selector: \`div.card > button.cta\`
+- Visible text: "Buy now for a limited time"
+- Rect: x=5 y=5 w=180 h=56
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+**Element HTML:**
+\`\`\`html
+<button class="cta" style="font-size: 20px; padding: 12px 24px; color: #fff; background-color: #5b21b6">Buy</button>
+\`\`\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**📍 LOCATED SOURCE WINDOW (live source, ~line 10 — server-matched this pin's element):**
+\`\`\`html
+<!doctype html>
+<html>
+<head><title>Demo</title></head>
+<body>
+<main>
+  <section class="hero">
+    <h1 id="hero-title" class="title">Welcome to the Markloop demo</h1>
+  </section>
+  <div class="card">
+    <button class="cta">Buy   now for a
+      limited time</button>
+  </div>
+  <header><img class="logo" src="logo.png"></header>
+  <div class="toolbar"><button class="save primary">Save</button></div>
+  <ul class="menu"><li class="item">One</li></ul>
+  <ul class="menu"><li class="item">Two</li></ul>
+  <nav class="side"><a class="link">Docs</a></nav>
+  <footer><a class="link">Terms</a></footer>
+  <p class="note">Short text</p>
+</main>
+</body>
+</html>
+\`\`\`
+→ Build \`patch_source\` finds by **copying VERBATIM from this window** — do NOT retype from memory (one wrong char = batch abort). Need more context? \`read_source_range\` around this line. No need to read the whole file.
+
+**Designer comments (3, incl. 2 🔔 new after last apply — auto-surfaced) — read these before assuming the pin is done:**
+  ↪ **Linh** · 2026-06-10 08:00:00: vẫn to
+  ↪ **Linh** · 2026-06-13 08:00:00 🔔 NEW (after last apply): vẫn chưa ổn, nhỏ thêm chút
+     Image (reproduce this look): https://cdn.test/reply.png
+  ↪ **Linh** · 2026-06-13 09:00:00 🔔 NEW (after last apply): và bo góc 8px
+  → **Reconcile** these 3 comments into one coherent change; newer overrides older; flag any real conflict.
+
+**⚠️ Applied before (2) — but NEW comments above came AFTER the last apply. "Applied" does NOT mean "done" here: read the 🔔 NEW comments as fresh feedback, decide whether to adjust/redo (don't just skip):**
+  ✓ v2: Reduced padding to 10px 20px
+  ✓ v3: Reduced font-size to 18px
+  ⚠ **Drift check:** if \`get_source\` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 3 — \`pin-visual\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> (image-only — intent is in the screenshot/snapshot)
+
+**Signal:** clarity=visual · evidence: screenshot
+
+**Interpret first (clarity 20/100 — low text, but you HAVE a screenshot/anchored element):** use the screenshot + pinned element to infer intent and state a one-line \`Understood: …\` before editing. Call \`ask_clarification("demo-shop", "pin-visual", …)\` ONLY if it is still ambiguous after using that evidence — don't ask when the pinned element makes the intent clear.
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** feature-idea _(LOW confidence — see below)_ — ⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.
+  ↳ ⚠ Route uncertain: tag conflict: feature-idea 1 vs other classes 1. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Where:**
+- Selector: \`header > img.logo\`
+
+**⚠️ Visual-only — no usable text.** The intended change lives in the screenshot / DOM snapshot. Open them, describe in one line the change you infer, then apply. If nothing is clearly actionable, skip and ask.
+
+**Screenshot:** https://cdn.test/shot-visual.png
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+_(Server could NOT locate this element in the live source — likely rendered dynamically. Use \`get_source_outline\` → \`read_source_range\` to find it before editing; verify against the element HTML above.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 4 — \`pin-memory\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> giỏ hàng cho lên trên header, cạnh x
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-memory", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`reorder\` — → **Reorder / relocate** — adjust DOM/layout; verify both source and destination.
+
+**Route:** structural _(LOW confidence — see below)_ — → structural (move / relocate / layout) — change DOM position/structure; verify layout of BOTH source and destination, not just CSS.
+  ↳ ⚠ Route uncertain: tag conflict: structural 1 vs other classes 2. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "giỏ hàng cho lên trên header, cạnh x" → \`Moved bag button từ bar-tray xuống panel-header next to close X. Markup: .ph-actions container wrapping .ph-bag (32px ro …[+85 more chars]\`
+  - "ở task này có cho back lại recent trên desktop không? tôi nh …[+100 more chars]" → \`Recent = 1 panel/store chung: desktop hiện ở cột trái state-detail khi chat trống; mobile ở cuối panel focused. Bổ sung  …[+100 more chars]\`
+
+**Where:**
+- Selector: \`div.bar > button.bag\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+_(Server could NOT locate this element in the live source — likely rendered dynamically. Use \`get_source_outline\` → \`read_source_range\` to find it before editing; verify against the element HTML above.)_
+
+**Designer comments (1 selected) — apply together with the main feedback:**
+  ↪ **Linh** · 2026-06-09 08:00:00: ghi chú cũ
+
+**Already applied (1) — context, don't redo:**
+  ✓ v5: Moved bag button into the header
+  ⚠ **Drift check:** if \`get_source\` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+## Finish checklist (do these, don't skip)
+1. **Publish:** \`update_source("demo-shop", html)\` for small files, or \`patch_source("demo-shop", [{find,replace}])\` for files ≥50KB (recommended — avoids output-token truncation). Pushes edits to the live URL.
+2. **Close the loop — for EACH pin you fixed:** call \`mark_applied("demo-shop", [{pin_id, summary}])\` with a one-line summary. One call can batch multiple pin_ids; skip any pin you couldn't fix and say why instead.
+3. **If you can render** (Playwright/MCP screenshot): capture the changed element before/after the fix. Disagreement vs the pin's screenshot → flag, don't hide.
+4. **If you skipped or asked instead of fixing:** say which pin_id and why, so the reviewer can decide.
+"
+`;
+
+exports[`prompt golden output buildPrompt — interactive mode, every fixture pin, reviewer tags, no located windows 1`] = `
+"# Apply 25 design feedback items — project \`demo-shop\`
+
+Team feedback pinned on a live prototype. Image & DOM-snapshot links are public URLs. Apply changes to the prototype source HTML/CSS/JS.
+
+## Prompt quality: 44/100 (NEEDS WORK)
+\`\`\`
+Intent      ███████░░░  66
+On target   ███░░░░░░░  27
+Context     ██░░░░░░░░  22  ◄ weakest
+Safe scope  ██████░░░░  56
+Actionable  █████░░░░░  49
+\`\`\`
+→ Weakest: Context (22). Pin has no image — attach a screenshot of what to fix.
+_⚠ 22/25 pins scored via auto-suggested tags (reviewer hasn't tagged) — score may be optimistic._
+
+## Prototype source (start here — do not hunt)
+Single source file: https://cdn.test/html/demo.html
+- Reading: call \`get_source("demo-shop")\` → full HTML in one call (use this when input window allows). For >200KB files or tight context, slice with \`read_source_range("demo-shop", offset, length)\` — returns {chunk, total_size, has_more}.
+- Publishing — pick the right tool by file size / change scope:
+    • **Targeted edits (RECOMMENDED)**: \`patch_source("demo-shop", [{find, replace, count?}])\` — server-side find/replace, tiny payload. Works for any file size and any model. Each \`find\` must match exactly \`count\` times (default 1); include surrounding context to make it unique. Server rejects atomically on mismatch.
+    • Small files (<50KB) full replace: \`update_source("demo-shop", html)\` — pass full HTML. SERVER REJECTS ≥50KB unless force:true.
+    • Mass rewrite of a ≥50KB file: chunked publish — \`publish_chunked(action="start")\` → repeatedly \`publish_chunked(action="append", session_id, chunk)\` (≤32KB each) → \`publish_chunked(action="commit", session_id)\`. Use only when patch_source isn't practical.
+    • Undo a bad publish: \`revert_source("demo-shop")\` lists backups; pass \`backup_name\` to restore.
+- Manual: download the URL above, edit, re-host. Don't search a repo — the source lives only at that URL.
+
+## Batch focus (auto-detected)
+Auto-classified: 12 visual-css · 6 feature-idea · 4 behavior-logic · 3 structural. Visual → edit CSS directly; behavior/structural → change logic/structure, don't CSS-fix.
+
+## How to interpret this feedback
+- Feedback quality varies — some items are terse or visual-only. When the text is thin, treat the **screenshot, DOM snapshot, element HTML and anchors** as the source of truth for the intent.
+- Resolve vague words ("này / đó / cạnh / to quá / sửa lại") against the **pinned element + its screenshot** — never guess globally.
+- Multiple comments on one item → synthesize into a **single coherent change**; newer comments refine/override older; if they truly conflict, apply the latest and note the conflict.
+- If intent is still unclear after using all evidence, make the **smallest reasonable change** and state your assumption in one line. Do NOT expand scope to "improve" things not asked.
+- **Interpret before you patch:** for EVERY pin, first state one line — \`Understood: <the concrete change you will make>\` — then edit, and pass that same line into \`mark_applied(…, interpretation)\` so the reviewer sees what you understood.
+- **Ask instead of guessing when it's genuinely unclear:** if you cannot commit to a confident interpretation from the feedback + evidence + anchor (or a pin is flagged **below the clarity bar** below), call \`ask_clarification(project, pin_id, question)\` for that pin INSTEAD of inventing a change — it parks the pin as NEEDS_INFO and auto-re-queues once the reviewer replies. Don't ask when the intent is plain; don't guess when it isn't.
+- Prefer shipping a concrete edit over asking — unless it touches shared code or could break another flow, then pause and ask.
+
+## Strict scope
+Edit only each pin's element subtree + CSS/JS targeting it. Grep id/class before touching shared code. Don't refactor unrelated code. If a change needs shared state/handlers → pause & ask. Ship fewer than break a flow.
+
+## Actions — let the user pick before editing
+
+**When there are ≥2 items, present the list below as a multi-select option list (like Claude Code's chooser), default all selected.** Apply only the chosen items, one at a time, then ask before publishing.
+
+**A chooser needs ≥2 distinct options.** If you've narrowed to a SINGLE choice/confirmation (or there is only 1 item), DO NOT open a 1-option chooser — that errors with "invalid tool parameters". Ask a plain yes/no question (or just state your assumption and proceed) instead.
+
+**When done:** after \`update_source\`, CALL \`mark_applied(project, [{pin_id, summary}])\` with a one-line summary per fixed item → the dashboard flips them to "applied" and stores it for review. Don't skip this step.
+
+1. [visual-css] Linh: Tăng font size lên 18px, màu #333333 cho tiêu đề  \`pin-clear\`
+2. [visual-css] Linh: to quá _(terse — lean on evidence)_  \`pin-churn\`
+3. [feature-idea] Linh: (image-only) _(visual-only)_  \`pin-visual\`
+4. [feature-idea] Linh: (image-only) _(visual-only)_  \`pin-empty\`
+5. [visual-css] Linh: test _(terse — lean on evidence)_  \`pin-noise\`
+6. [structural] Linh: thêm cột trạng thái vào bảng đơn hàng giúp mình nhé  \`pin-build\`
+7. [visual-css] Linh: nhìn chán quá, làm cho đẹp hơn đi  \`pin-aesthetic\`
+8. [behavior-logic] Linh: bị lỗi vỡ layout trên mobile, tràn ra ngoài  \`pin-bug\`
+9. [visual-css] Linh: đổi nút sang dạng secondary theo design system  \`pin-variant\`
+10. [visual-css] Linh: đưa nút này lên trên _(terse — lean on evidence)_  \`pin-reorder\`
+11. [visual-css] Linh: bấm vào thì mở dropdown chọn ngôn ngữ ra  \`pin-behavior\`
+12. [visual-css] Linh: lorem ipsum dolor sit amet consectetur  \`pin-unknown\`
+13. [visual-css] Linh: đổi màu nền sang xanh nhạt hơn một chút  \`pin-stale\`
+14. [feature-idea] Linh: sửa lại chỗ này _(terse — lean on evidence)_  \`pin-question-answered\`
+15. [feature-idea] Linh: chỉnh lại cho hợp lý  \`pin-question-open\`
+16. [structural] Linh: giỏ hàng cho lên trên header, cạnh x _(terse — lean on evidence)_  \`pin-memory\`
+17. [structural] Linh: bỏ nút send đi, click vào field đã mở chat rồi  \`pin-memory-reason\`
+18. [visual-css] anon: đổi màu nút thành đỏ  \`pin-sparse\`
+19. [behavior-logic] anon: animation chuyển trang giật quá, làm mượt hơn  \`pin-sparse-thread\`
+20. [behavior-logic] Linh: chữ nhỏ quá khó đọc trên điện thoại, khoảng cách sát quá _(terse — lean on evidence)_  \`pin-siblings-only\`
+21. [visual-css] Linh: sửa text nút này thành "Mua ngay" giống ảnh _(terse — lean on evidence)_  \`pin-two-questions-answered\`
+22. [behavior-logic] Linh: auto scroll xuống dưới cùng khi có tin nhắn mới _(terse — lean on evidence)_  \`pin-two-questions-open\`
+23. [feature-idea] anon: (image-only) _(visual-only)_  \`pin-bare\`
+24. [visual-css] anon: đổi icon giỏ hàng sang màu đen  \`pin-mixed-thread\`
+25. [feature-idea] Linh: bo góc 8px và đổ bóng nhẹ, hiện tại nhìn chưa ổn  \`pin-radius-shadow\`
+
+---
+
+## Feedback items
+
+### Pin 1 — \`pin-clear\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> Tăng font size lên 18px, màu #333333 cho tiêu đề
+
+**Signal:** clarity=clear · evidence: screenshot, anchor text
+
+**Interpret first (clarity 98/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "lấy nguyên màn hình mobile đi cho đủ context do nhìn cái này …[+18 more chars]" → \`Screenshot mobile trong tài liệu = chụp NGUYÊN màn hình device (full viewport, có header/input/context), KHÔNG clip riên …[+52 more chars]\`
+  - "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác" → \`.mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}\`
+
+**Reviewer intent tags (tap-selected to disambiguate this item — treat as authoritative):**
+  - **Font / text** — adjust typography (font-family / size / weight / line-height) on the element only.
+  - **Recolor** — change color (text / background / border). Reuse an existing color token/variable if one matches — no random new hex.
+
+**Where:**
+- Selector: \`main > section.hero > h1#hero-title.title\`
+- ID: \`hero-title\`
+- aria-label: \`Hero title\`
+- Visible text: "Welcome to the Markloop demo"
+- Rect: x=10 y=20 w=300 h=48
+
+**Screenshot:** https://cdn.test/shot-clear.png
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 2 — \`pin-churn\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> to quá
+
+**Signal:** clarity=terse · evidence: element HTML, anchor text
+
+**Interpret first (clarity 34/100 — low text, but you HAVE a screenshot/anchored element):** use the screenshot + pinned element to infer intent and state a one-line \`Understood: …\` before editing. Call \`ask_clarification("demo-shop", "pin-churn", …)\` ONLY if it is still ambiguous after using that evidence — don't ask when the pinned element makes the intent clear.
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**⚠ Ambiguity signal (churn):** selector \`div.card > button.cta\` was edited **2 times** — AI often slips here → original feedback is ambiguous. Enable Fermi-mode + confirm before applying, even if the feedback is brief.
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - Observable anchors: current size ~180×56px · font-size: 20px · padding: 12px 24px · color: #fff · background-color: #5b21b6.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "lấy nguyên màn hình mobile đi cho đủ context do nhìn cái này …[+18 more chars]" → \`Screenshot mobile trong tài liệu = chụp NGUYÊN màn hình device (full viewport, có header/input/context), KHÔNG clip riên …[+52 more chars]\`
+  - "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác" → \`.mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}\`
+
+**Reviewer intent tags (tap-selected to disambiguate this item — treat as authoritative):**
+  - **Smaller** — reduce the pinned element's size (font-size / width / height / padding as fits) — keep proportions and readability.
+  - **Bigger** — increase the pinned element's size proportionally; don't overflow its container.
+  - **unknown-tag** — unknown-tag
+
+**Where:**
+- Selector: \`div.card > button.cta\`
+- Visible text: "Buy now for a limited time"
+- Rect: x=5 y=5 w=180 h=56
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+**Element HTML:**
+\`\`\`html
+<button class="cta" style="font-size: 20px; padding: 12px 24px; color: #fff; background-color: #5b21b6">Buy</button>
+\`\`\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**Designer comments (2, incl. 2 🔔 new after last apply — auto-surfaced) — read these before assuming the pin is done:**
+  ↪ **Linh** · 2026-06-13 08:00:00 🔔 NEW (after last apply): vẫn chưa ổn, nhỏ thêm chút
+     Image (reproduce this look): https://cdn.test/reply.png
+  ↪ **Linh** · 2026-06-13 09:00:00 🔔 NEW (after last apply): và bo góc 8px
+  → **Reconcile** these 2 comments into one coherent change; newer overrides older; flag any real conflict.
+
+**⚠️ Applied before (2) — but NEW comments above came AFTER the last apply. "Applied" does NOT mean "done" here: read the 🔔 NEW comments as fresh feedback, decide whether to adjust/redo (don't just skip):**
+  ✓ v2: Reduced padding to 10px 20px
+  ✓ v3: Reduced font-size to 18px
+  ⚠ **Drift check:** if \`get_source\` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.
+
+_(1 older comment(s) — pre-apply context, excluded.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 3 — \`pin-visual\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> (image-only — intent is in the screenshot/snapshot)
+
+**Signal:** clarity=visual · evidence: screenshot
+
+**Interpret first (clarity 20/100 — low text, but you HAVE a screenshot/anchored element):** use the screenshot + pinned element to infer intent and state a one-line \`Understood: …\` before editing. Call \`ask_clarification("demo-shop", "pin-visual", …)\` ONLY if it is still ambiguous after using that evidence — don't ask when the pinned element makes the intent clear.
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** feature-idea _(LOW confidence — see below)_ — ⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.
+  ↳ ⚠ Route uncertain: tag conflict: feature-idea 1 vs other classes 1. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Where:**
+- Selector: \`header > img.logo\`
+
+**⚠️ Visual-only — no usable text.** The intended change lives in the screenshot / DOM snapshot. Open them, describe in one line the change you infer, then apply. If nothing is clearly actionable, skip and ask.
+
+**Screenshot:** https://cdn.test/shot-visual.png
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 4 — \`pin-empty\`
+
+**⚠ NO ACTIONABLE EVIDENCE on this pin** — no text, screenshot, DOM snapshot, element HTML, or anchor signature. **Do NOT invent a change.** Ask the reviewer what they meant (\`mark_applied\` only after they reply), or skip this pin and leave it open.
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> (image-only — intent is in the screenshot/snapshot)
+
+**Signal:** clarity=visual · evidence: none (text only)
+
+**Interpret-or-ask (clarity 20/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-empty", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** feature-idea — ⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.
+
+**Where:**
+- Selector: \`?\`
+
+**⚠️ Visual-only — no usable text.** The intended change lives in the screenshot / DOM snapshot. Open them, describe in one line the change you infer, then apply. If nothing is clearly actionable, skip and ask.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 5 — \`pin-noise\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> test
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-noise", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`noise\` — 🚫 **Possible noise/test** (not real feedback). Do NOT edit — skip, or ask the reviewer to confirm first.
+
+**Route:** visual-css _(LOW confidence — see below)_ — → visual change — a direct CSS edit on the element is fine.
+  ↳ ⚠ Route uncertain: no intent tags — defaulted to visual-css. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Where:**
+- Selector: \`?\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 6 — \`pin-build\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> thêm cột trạng thái vào bảng đơn hàng giúp mình nhé
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 50/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`build\` — 📋 **Requesting new components / features** — do NOT tweak stray CSS; identify exactly what to build + which data, and stay within that scope.
+
+**Route:** structural _(LOW confidence — see below)_ — → structural (move / relocate / layout) — change DOM position/structure; verify layout of BOTH source and destination, not just CSS.
+  ↳ ⚠ Route uncertain: tag conflict: structural 1 vs other classes 1. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "Ô input này hơi bé về chiều rộng từ trên xuống, kham khảo cá …[+124 more chars]" → \`Tăng brand avatar size 32→40px (+ icon 16→20px) trong resting pill. Scoped .ai-mode.state-resting .bar:not(.compact) .ba …[+136 more chars]\` ⚠ first attempt was wrong: REFINED to match Fin screenshot: .ai-mode.state-resting .bar:not(.comp …[+130 more chars]
+
+**Reviewer intent tags (tap-selected to disambiguate this item — treat as authoritative):**
+  - **Add new** — add a new element / state at this location, matching surrounding markup & styles.
+  - **Layout** — adjust the element's layout (flex / grid / order / wrap) within its own subtree only.
+  - **Cleaner** — subjective polish — apply a tasteful, minimal improvement (hierarchy / spacing / alignment) within this subtree only. No redesign, no scope creep.
+  - **Hide / delete** — hide or remove this element and clean up now-empty wrappers; confirm nothing else depends on it.
+  - **Unclear → ask** — if intent stays ambiguous after all evidence, do NOT edit — describe what you see and ask one specific question.
+  - **Match siblings** — make the element visually consistent with its sibling / peer elements; inspect the siblings in the DOM snapshot first.
+
+**Where:**
+- Selector: \`table.orders\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 7 — \`pin-aesthetic\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> nhìn chán quá, làm cho đẹp hơn đi
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`aesthetic\` — ❓ **Aesthetic / subjective** — no numeric scale to estimate; ask the reviewer or request a reference image; do not invent "looks better".
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "lấy nguyên màn hình mobile đi cho đủ context do nhìn cái này …[+18 more chars]" → \`Screenshot mobile trong tài liệu = chụp NGUYÊN màn hình device (full viewport, có header/input/context), KHÔNG clip riên …[+52 more chars]\`
+  - "phần này nhìn AI quá, làm tự nhiên lên giống các design syst …[+7 more chars]" → \`v3: giữ v2 (ai-suggest box đã trung tính, eyebrow slate, CTA primary đen). Không redo.\`
+
+**Where:**
+- Selector: \`?\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 8 — \`pin-bug\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> bị lỗi vỡ layout trên mobile, tràn ra ngoài
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`bug\` — 🐞 **Bug / broken** — use screenshot/snapshot to find the cause; fix the real issue, do not just adjust styles.
+
+**Route:** behavior-logic — ⚠️ behavior/interaction (scroll / animation / state / auto-focus) — do NOT "fix" with static CSS alone; change the logic/handler or propose the interaction. If unsure, ask.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "giỏ hàng cho lên trên header, cạnh x" → \`Moved bag button từ bar-tray xuống panel-header next to close X. Markup: .ph-actions container wrapping .ph-bag (32px ro …[+85 more chars]\`
+  - "Khi đoạn conversation dài mà khi kéo lên trên thì cần một ic …[+274 more chars]" → \`FIX bug 'chạy theo text' + notch artifact: (1) Moved #chatJumpDown OUT of scrollable .panel-body → vào .chat-col (non-sc …[+180 more chars]\` ⚠ first attempt was wrong: REVISED: same unified button. Khi generate xong (isStreaming=false) +  …[+130 more chars]
+
+**Where:**
+- Selector: \`?\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 9 — \`pin-variant\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> đổi nút sang dạng secondary theo design system
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`variant\` — → **Switch to standard variant / style** — prefer existing design-system tokens/variables; do not invent values.
+
+**Route:** visual-css _(LOW confidence — see below)_ — → visual change — a direct CSS edit on the element is fine.
+  ↳ ⚠ Route uncertain: no intent tags — defaulted to visual-css. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "phần này nhìn AI quá, làm tự nhiên lên giống các design syst …[+7 more chars]" → \`v3: giữ v2 (ai-suggest box đã trung tính, eyebrow slate, CTA primary đen). Không redo.\`
+  - "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác" → \`.mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}\`
+
+**Where:**
+- Selector: \`?\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 10 — \`pin-reorder\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> đưa nút này lên trên
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-reorder", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`reorder\` — → **Reorder / relocate** — adjust DOM/layout; verify both source and destination.
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "phần này nhìn AI quá, làm tự nhiên lên giống các design syst …[+7 more chars]" → \`v3: giữ v2 (ai-suggest box đã trung tính, eyebrow slate, CTA primary đen). Không redo.\`
+  - "lấy nguyên màn hình mobile đi cho đủ context do nhìn cái này …[+18 more chars]" → \`Screenshot mobile trong tài liệu = chụp NGUYÊN màn hình device (full viewport, có header/input/context), KHÔNG clip riên …[+52 more chars]\`
+
+**Where:**
+- Selector: \`div.toolbar > button.save\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 11 — \`pin-behavior\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> bấm vào thì mở dropdown chọn ngôn ngữ ra
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Route:** visual-css _(LOW confidence — see below)_ — → visual change — a direct CSS edit on the element is fine.
+  ↳ ⚠ Route uncertain: no intent tags — defaulted to visual-css. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "nút Manage chìm quá, khó thấy là nút bấm" → \`.mode-card.ai .mode-card-btn{border:1px solid #c9ccd1;box-shadow:0 1px 2px rgba(0,0,0,.14)}\`
+  - "Logo đang bị dính vào chữ" → \`Fix logo dính chữ ở detail-panel header: thêm .gap10{gap:10px} (class dùng nhưng chưa định nghĩa trong CSS → avatar sát  …[+5 more chars]\`
+
+**Where:**
+- Selector: \`?\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 12 — \`pin-unknown\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> lorem ipsum dolor sit amet consectetur
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`unknown\` — ❓ Type unclear — describe what you see and ask one question before editing.
+
+**Route:** visual-css _(LOW confidence — see below)_ — → visual change — a direct CSS edit on the element is fine.
+  ↳ ⚠ Route uncertain: no intent tags — defaulted to visual-css. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**No similar past fix found** — first attempt for this kind of feedback in our memory. Make the **smallest reasonable change**, state your assumption in one line, and pause if the intent isn't plain from the evidence.
+
+**Where:**
+- Selector: \`?\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 13 — \`pin-stale\`
+
+**Author:** Linh · 2026-05-20 09:00:00
+
+**Feedback:**
+> đổi màu nền sang xanh nhạt hơn một chút
+
+**Signal:** clarity=clear · evidence: DOM snapshot, element HTML
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**⚠ Long-unresolved:** this feedback has been open for ~26 days without a single apply — previous attempt (if any) was not convincing. Try a **different angle** or ask one question; do not repeat the same old fix.
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác" → \`.mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}\`
+  - "Các tag liên quan đến AI đừng dùng màu mè, sử dụng cách nào  …[+66 more chars]" → \`v3: giữ v2 (.chip.magic nền trung tính + slate + viền). Comment 'màu khác nhẹ nhàng hơn' không selected trong batch này  …[+13 more chars]\` ⚠ first attempt was wrong: Tạm oke nhưng mà nếu không dùng màu mè có thể dùng màu khác nhẹ nhàng  …[+49 more chars]
+
+**Where:**
+- Selector: \`section.banner\`
+
+**Nearby context:**
+- Ancestors: \`main\` → \`div\`
+- Siblings: \`section#intro\` "Intro", \`footer\`
+
+**Element HTML:**
+\`\`\`html
+<section class="banner"><p>Sale</p></section>
+\`\`\`
+
+**DOM snapshot (open in browser):** /api/snapshot/demo-shop/pin-stale
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 14 — \`pin-question-answered\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> sửa lại chỗ này
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-question-answered", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`unknown\` — ❓ Type unclear — describe what you see and ask one question before editing.
+
+**Route:** feature-idea — ⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "ở task này có cho back lại recent trên desktop không? tôi nh …[+100 more chars]" → \`Recent = 1 panel/store chung: desktop hiện ở cột trái state-detail khi chat trống; mobile ở cuối panel focused. Bổ sung  …[+100 more chars]\`
+
+**Where:**
+- Selector: \`nav > a.link\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**❓ You asked 1 clarification question earlier (pin was NEEDS_INFO) — the reviewer's reply is in the comments below. Use it to resolve the ORIGINAL feedback; do NOT re-ask the same thing:**
+  ❔ 2026-06-12 10:00:00: Which link colour do you want?
+
+**Designer comments (1, incl. 1 🔔 new after last apply — auto-surfaced) — read these before assuming the pin is done:**
+  ↪ **Linh** · 2026-06-12 11:00:00 🔔 NEW (after last apply): màu xanh #0055ff
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 15 — \`pin-question-open\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> chỉnh lại cho hợp lý
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`unknown\` — ❓ Type unclear — describe what you see and ask one question before editing.
+
+**Route:** feature-idea — ⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "ở task này có cho back lại recent trên desktop không? tôi nh …[+100 more chars]" → \`Recent = 1 panel/store chung: desktop hiện ở cột trái state-detail khi chat trống; mobile ở cuối panel focused. Bổ sung  …[+100 more chars]\`
+
+**Where:**
+- Selector: \`?\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**❓ You asked 1 clarification question earlier (pin was NEEDS_INFO) — the reviewer has NOT replied yet. Do NOT guess an answer or edit this pin; leave it parked until the reply arrives (it re-queues automatically):**
+  ❔ 2026-06-12 10:00:00: Do you mean the border or the shadow?
+
+_(1 older comment(s) — pre-apply context, excluded.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 16 — \`pin-memory\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> giỏ hàng cho lên trên header, cạnh x
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-memory", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`reorder\` — → **Reorder / relocate** — adjust DOM/layout; verify both source and destination.
+
+**Route:** structural _(LOW confidence — see below)_ — → structural (move / relocate / layout) — change DOM position/structure; verify layout of BOTH source and destination, not just CSS.
+  ↳ ⚠ Route uncertain: tag conflict: structural 1 vs other classes 2. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "giỏ hàng cho lên trên header, cạnh x" → \`Moved bag button từ bar-tray xuống panel-header next to close X. Markup: .ph-actions container wrapping .ph-bag (32px ro …[+85 more chars]\`
+  - "ở task này có cho back lại recent trên desktop không? tôi nh …[+100 more chars]" → \`Recent = 1 panel/store chung: desktop hiện ở cột trái state-detail khi chat trống; mobile ở cuối panel focused. Bổ sung  …[+100 more chars]\`
+
+**Where:**
+- Selector: \`div.bar > button.bag\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**Already applied (1) — context, don't redo:**
+  ✓ v5: Moved bag button into the header
+  ⚠ **Drift check:** if \`get_source\` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.
+
+_(1 older comment(s) — pre-apply context, excluded.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 17 — \`pin-memory-reason\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> bỏ nút send đi, click vào field đã mở chat rồi
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Route:** structural _(LOW confidence — see below)_ — → structural (move / relocate / layout) — change DOM position/structure; verify layout of BOTH source and destination, not just CSS.
+  ↳ ⚠ Route uncertain: tag conflict: structural 1 vs other classes 1. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "bỏ nút send đi, click vào field đã mở chat rồi" → \`BUGFIX: huge SVG icon in typeahead dropdown. Root cause: pin1 implementation removed .list-icon CSS (set width/height) — …[+180 more chars]\` ⚠ first attempt was wrong: REFINED: sendBtn ẩn ONLY in resting state, show khi panel expanded. Co …[+130 more chars]
+  - "đã có track order ở trên rồi thì bỏ ở đây đi" → \`REFINED: trayDots ẩn ONLY in resting state (via .ai-mode.state-resting #trayDots { display: none }), still visible khi p …[+144 more chars]\` ⚠ first attempt was wrong: REFINED: trayDots ẩn ONLY in resting state (via .ai-mode.state-resting …[+130 more chars]
+
+**Where:**
+- Selector: \`form.chat > button.send\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 18 — \`pin-sparse\`
+
+**Author:** anon · 
+
+**Feedback:**
+> đổi màu nút thành đỏ
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác" → \`.mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}\`
+  - "nút Manage chìm quá, khó thấy là nút bấm" → \`.mode-card.ai .mode-card-btn{border:1px solid #c9ccd1;box-shadow:0 1px 2px rgba(0,0,0,.14)}\`
+
+**Where:**
+- Selector: \`?\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 19 — \`pin-sparse-thread\`
+
+**Author:** anon · 
+
+**Feedback:**
+> animation chuyển trang giật quá, làm mượt hơn
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`unknown\` — ❓ Type unclear — describe what you see and ask one question before editing.
+
+**⚠ Ambiguity signal (churn):** selector \`div.page\` was edited **2 times** — AI often slips here → original feedback is ambiguous. Enable Fermi-mode + confirm before applying, even if the feedback is brief.
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** behavior-logic — ⚠️ behavior/interaction (scroll / animation / state / auto-focus) — do NOT "fix" with static CSS alone; change the logic/handler or propose the interaction. If unsure, ask.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "Khi đoạn conversation dài mà khi kéo lên trên thì cần một ic …[+274 more chars]" → \`FIX bug 'chạy theo text' + notch artifact: (1) Moved #chatJumpDown OUT of scrollable .panel-body → vào .chat-col (non-sc …[+180 more chars]\` ⚠ first attempt was wrong: REVISED: same unified button. Khi generate xong (isStreaming=false) +  …[+130 more chars]
+  - "phần này đẩy lên 12 comments nó giống động thread quá nhiều  …[+46 more chars]" → \`Applied inline note: dim single line (text-muted-foreground), no emerald bg/box. Wall of green gone at 12+ applied items …[+10 more chars]\`
+
+**Where:**
+- Selector: \`div.page\`
+
+**Nearby context:**
+- Ancestors: \`body > main\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**❓ You asked 1 clarification question earlier (pin was NEEDS_INFO) — the reviewer has NOT replied yet. Do NOT guess an answer or edit this pin; leave it parked until the reply arrives (it re-queues automatically):**
+  ❔ : 
+
+**Already applied (1) — context, don't redo:**
+  ✓ : 
+  ⚠ **Drift check:** if \`get_source\` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.
+
+_(1 older comment(s) — pre-apply context, excluded.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 20 — \`pin-siblings-only\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> chữ nhỏ quá khó đọc trên điện thoại, khoảng cách sát quá
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-siblings-only", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** behavior-logic _(LOW confidence — see below)_ — ⚠️ behavior/interaction (scroll / animation / state / auto-focus) — do NOT "fix" with static CSS alone; change the logic/handler or propose the interaction. If unsure, ask.
+  ↳ ⚠ Route uncertain: tag conflict: behavior-logic 1 vs other classes 5. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "giỏ hàng cho lên trên header, cạnh x" → \`Moved bag button từ bar-tray xuống panel-header next to close X. Markup: .ph-actions container wrapping .ph-bag (32px ro …[+85 more chars]\`
+  - "Khi đoạn conversation dài mà khi kéo lên trên thì cần một ic …[+274 more chars]" → \`FIX bug 'chạy theo text' + notch artifact: (1) Moved #chatJumpDown OUT of scrollable .panel-body → vào .chat-col (non-sc …[+180 more chars]\` ⚠ first attempt was wrong: REVISED: same unified button. Khi generate xong (isStreaming=false) +  …[+130 more chars]
+
+**Where:**
+- Selector: \`p.caption\`
+
+**Nearby context:**
+- Siblings: \`h2#heading\` "Heading"
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 21 — \`pin-two-questions-answered\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> sửa text nút này thành "Mua ngay" giống ảnh
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-two-questions-answered", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`unknown\` — ❓ Type unclear — describe what you see and ask one question before editing.
+
+**⚠ Ambiguity signal (churn):** selector \`button.buy\` was edited **2 times** — AI often slips here → original feedback is ambiguous. Enable Fermi-mode + confirm before applying, even if the feedback is brief.
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "lấy nguyên màn hình mobile đi cho đủ context do nhìn cái này …[+18 more chars]" → \`Screenshot mobile trong tài liệu = chụp NGUYÊN màn hình device (full viewport, có header/input/context), KHÔNG clip riên …[+52 more chars]\`
+  - "phần này nhìn AI quá, làm tự nhiên lên giống các design syst …[+7 more chars]" → \`v3: giữ v2 (ai-suggest box đã trung tính, eyebrow slate, CTA primary đen). Không redo.\`
+
+**Where:**
+- Selector: \`button.buy\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**❓ You asked 2 clarification questions earlier (pin was NEEDS_INFO) — the reviewer's reply is in the comments below. Use it to resolve the ORIGINAL feedback; do NOT re-ask the same thing:**
+  ❔ 2026-06-10 10:00:00: Which button?
+  ❔ 2026-06-11 10:00:00: Uppercase or sentence case?
+
+**Designer comments (1, incl. 1 🔔 new after last apply — auto-surfaced) — read these before assuming the pin is done:**
+  ↪ **Linh** · 2026-06-12 10:00:00 🔔 NEW (after last apply): nút ở hero, viết thường
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 22 — \`pin-two-questions-open\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> auto scroll xuống dưới cùng khi có tin nhắn mới
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-two-questions-open", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`reorder\` — → **Reorder / relocate** — adjust DOM/layout; verify both source and destination.
+
+**⚠ Ambiguity signal (churn):** selector \`div.chat-log\` was edited **2 times** — AI often slips here → original feedback is ambiguous. Enable Fermi-mode + confirm before applying, even if the feedback is brief.
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** behavior-logic _(LOW confidence — see below)_ — ⚠️ behavior/interaction (scroll / animation / state / auto-focus) — do NOT "fix" with static CSS alone; change the logic/handler or propose the interaction. If unsure, ask.
+  ↳ ⚠ Route uncertain: tag conflict: behavior-logic 1 vs other classes 2. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "có thể thêm motion bounce khi scroll xuống dưới, hoặc sau ba …[+12 more chars]" → \`REFINED: bounce CHỈ trigger khi bar collapsed thành FAB (.bar.compact mode — auto-triggered khi scroll xuống >80px qua e …[+180 more chars]\` ⚠ first attempt was wrong: REFINED: bounce CHỈ trigger khi bar collapsed thành FAB (.bar.compact  …[+130 more chars]
+  - "Khi đoạn chat tin nhắn kéo dài xuống phía dưới out khỏi box  …[+128 more chars]" → \`REVISED to ChatGPT pattern (per Thienan flow clarification): unified floating button thay vì force auto-scroll. While AI …[+180 more chars]\` ⚠ first attempt was wrong: REVISED to ChatGPT pattern (per Thienan flow clarification): unified f …[+130 more chars]
+
+**Where:**
+- Selector: \`div.chat-log\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**❓ You asked 2 clarification questions earlier (pin was NEEDS_INFO) — the reviewer has NOT replied yet. Do NOT guess an answer or edit this pin; leave it parked until the reply arrives (it re-queues automatically):**
+  ❔ 2026-06-10 10:00:00: Always, or only when already at the bottom?
+  ❔ 2026-06-11 10:00:00: Smooth or instant?
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 23 — \`pin-bare\`
+
+**⚠ NO ACTIONABLE EVIDENCE on this pin** — no text, screenshot, DOM snapshot, element HTML, or anchor signature. **Do NOT invent a change.** Ask the reviewer what they meant (\`mark_applied\` only after they reply), or skip this pin and leave it open.
+
+**Author:** anon · 
+
+**Feedback:**
+> (image-only — intent is in the screenshot/snapshot)
+
+**Signal:** clarity=visual · evidence: none (text only)
+
+**Interpret-or-ask (clarity 20/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-bare", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** feature-idea — ⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.
+
+**Where:**
+- Selector: \`?\`
+
+**⚠️ Visual-only — no usable text.** The intended change lives in the screenshot / DOM snapshot. Open them, describe in one line the change you infer, then apply. If nothing is clearly actionable, skip and ask.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 24 — \`pin-mixed-thread\`
+
+**Author:** anon · 
+
+**Feedback:**
+> đổi icon giỏ hàng sang màu đen
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**⚠ Ambiguity signal (churn):** selector \`button.bag > svg\` was edited **2 times** — AI often slips here → original feedback is ambiguous. Enable Fermi-mode + confirm before applying, even if the feedback is brief.
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác" → \`.mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}\`
+  - ""Animation rời rạc / 'icon nhảy vào giữa rồi 2 bên thụt sau' …[+47 more chars]" → \`- Fix = cho tất cả property liên quan (width, padding, radius, avatar resize) DÙNG CHUNG 1 duration + 1 easing; bỏ stagg …[+180 more chars]\` ⚠ first attempt was wrong: 2026-05-20, transition resting bar → compact FAB. Em hiểu nhầm là phải …[+130 more chars]
+
+**Where:**
+- Selector: \`button.bag > svg\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**❓ You asked 1 clarification question earlier (pin was NEEDS_INFO) — the reviewer has NOT replied yet. Do NOT guess an answer or edit this pin; leave it parked until the reply arrives (it re-queues automatically):**
+  ❔ 2026-06-11 08:00:00: Pure black or the brand ink colour?
+
+**Already applied (1) — context, don't redo:**
+  ✓ v7: Changed the bag icon fill to #111
+  ⚠ **Drift check:** if \`get_source\` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.
+
+_(1 older comment(s) — pre-apply context, excluded.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 25 — \`pin-radius-shadow\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> bo góc 8px và đổ bóng nhẹ, hiện tại nhìn chưa ổn
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`unknown\` — ❓ Type unclear — describe what you see and ask one question before editing.
+
+**Route:** feature-idea _(LOW confidence — see below)_ — ⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.
+  ↳ ⚠ Route uncertain: tag conflict: feature-idea 1 vs other classes 3. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**No similar past fix found** — first attempt for this kind of feedback in our memory. Make the **smallest reasonable change**, state your assumption in one line, and pause if the intent isn't plain from the evidence.
+
+**Where:**
+- Selector: \`div.card\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+## Batch note
+25 items in this batch — apply each independently. If two pins target the same element, reconcile them; don't double-apply. Work top-to-bottom. ⚠ 25 items is a LOT for one batch — recommend ≤12 per pass: apply + mark_applied these, then fetch the next batch. Large batches bloat context and the AI starts missing items.
+
+## Finish checklist (do these, don't skip)
+1. **Publish:** \`update_source("demo-shop", html)\` for small files, or \`patch_source("demo-shop", [{find,replace}])\` for files ≥50KB (recommended — avoids output-token truncation). Pushes edits to the live URL.
+2. **Close the loop — for EACH pin you fixed:** call \`mark_applied("demo-shop", [{pin_id, summary}])\` with a one-line summary. One call can batch multiple pin_ids; skip any pin you couldn't fix and say why instead.
+3. **If you can render** (Playwright/MCP screenshot): capture the changed element before/after the fix. Disagreement vs the pin's screenshot → flag, don't hide.
+4. **If you skipped or asked instead of fixing:** say which pin_id and why, so the reviewer can decide.
+"
+`;
+
+exports[`prompt golden output buildPrompt — no prototype url, five pins, empty located map, snapshot link 1`] = `
+"# Apply 5 design feedback items — project \`demo-shop\`
+
+Team feedback pinned on a live prototype. Image & DOM-snapshot links are public URLs. Apply changes to the prototype source HTML/CSS/JS.
+
+## Prompt quality: 41/100 (NEEDS WORK)
+\`\`\`
+Intent      ██████░░░░  60
+On target   ██░░░░░░░░  24
+Context     ██░░░░░░░░  20  ◄ weakest
+Safe scope  ██████░░░░  57
+Actionable  ████░░░░░░  44
+\`\`\`
+→ Weakest: Context (20). Pin has no image — attach a screenshot of what to fix.
+_⚠ 5/5 pins scored via auto-suggested tags (reviewer hasn't tagged) — score may be optimistic._
+
+## Batch focus (auto-detected)
+Auto-classified: 2 visual-css · 2 feature-idea · 1 structural. Visual → edit CSS directly; behavior/structural → change logic/structure, don't CSS-fix.
+
+## How to interpret this feedback
+- Feedback quality varies — some items are terse or visual-only. When the text is thin, treat the **screenshot, DOM snapshot, element HTML and anchors** as the source of truth for the intent.
+- Resolve vague words ("này / đó / cạnh / to quá / sửa lại") against the **pinned element + its screenshot** — never guess globally.
+- Multiple comments on one item → synthesize into a **single coherent change**; newer comments refine/override older; if they truly conflict, apply the latest and note the conflict.
+- If intent is still unclear after using all evidence, make the **smallest reasonable change** and state your assumption in one line. Do NOT expand scope to "improve" things not asked.
+- **Interpret before you patch:** for EVERY pin, first state one line — \`Understood: <the concrete change you will make>\` — then edit, and pass that same line into \`mark_applied(…, interpretation)\` so the reviewer sees what you understood.
+- **Ask instead of guessing when it's genuinely unclear:** if you cannot commit to a confident interpretation from the feedback + evidence + anchor (or a pin is flagged **below the clarity bar** below), call \`ask_clarification(project, pin_id, question)\` for that pin INSTEAD of inventing a change — it parks the pin as NEEDS_INFO and auto-re-queues once the reviewer replies. Don't ask when the intent is plain; don't guess when it isn't.
+- Prefer shipping a concrete edit over asking — unless it touches shared code or could break another flow, then pause and ask.
+
+## Strict scope
+Edit only each pin's element subtree + CSS/JS targeting it. Grep id/class before touching shared code. Don't refactor unrelated code. If a change needs shared state/handlers → pause & ask. Ship fewer than break a flow.
+
+## Actions — let the user pick before editing
+
+**When there are ≥2 items, present the list below as a multi-select option list (like Claude Code's chooser), default all selected.** Apply only the chosen items, one at a time, then ask before publishing.
+
+**A chooser needs ≥2 distinct options.** If you've narrowed to a SINGLE choice/confirmation (or there is only 1 item), DO NOT open a 1-option chooser — that errors with "invalid tool parameters". Ask a plain yes/no question (or just state your assumption and proceed) instead.
+
+**When done:** after \`update_source\`, CALL \`mark_applied(project, [{pin_id, summary}])\` with a one-line summary per fixed item → the dashboard flips them to "applied" and stores it for review. Don't skip this step.
+
+1. [visual-css] Linh: test _(terse — lean on evidence)_  \`pin-noise\`
+2. [visual-css] Linh: đổi màu nền sang xanh nhạt hơn một chút  \`pin-stale\`
+3. [feature-idea] Linh: sửa lại chỗ này _(terse — lean on evidence)_  \`pin-question-answered\`
+4. [feature-idea] Linh: chỉnh lại cho hợp lý  \`pin-question-open\`
+5. [structural] Linh: giỏ hàng cho lên trên header, cạnh x _(terse — lean on evidence)_  \`pin-memory\`
+
+---
+
+## Feedback items
+
+### Pin 1 — \`pin-noise\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> test
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-noise", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`noise\` — 🚫 **Possible noise/test** (not real feedback). Do NOT edit — skip, or ask the reviewer to confirm first.
+
+**Route:** visual-css _(LOW confidence — see below)_ — → visual change — a direct CSS edit on the element is fine.
+  ↳ ⚠ Route uncertain: no intent tags — defaulted to visual-css. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Where:**
+- Selector: \`?\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+_(Server could NOT locate this element in the live source — likely rendered dynamically. Use \`get_source_outline\` → \`read_source_range\` to find it before editing; verify against the element HTML above.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 2 — \`pin-stale\`
+
+**Author:** Linh · 2026-05-20 09:00:00
+
+**Feedback:**
+> đổi màu nền sang xanh nhạt hơn một chút
+
+**Signal:** clarity=clear · evidence: DOM snapshot, element HTML
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**⚠ Long-unresolved:** this feedback has been open for ~26 days without a single apply — previous attempt (if any) was not convincing. Try a **different angle** or ask one question; do not repeat the same old fix.
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác" → \`.mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}\`
+  - "Các tag liên quan đến AI đừng dùng màu mè, sử dụng cách nào  …[+66 more chars]" → \`v3: giữ v2 (.chip.magic nền trung tính + slate + viền). Comment 'màu khác nhẹ nhàng hơn' không selected trong batch này  …[+13 more chars]\` ⚠ first attempt was wrong: Tạm oke nhưng mà nếu không dùng màu mè có thể dùng màu khác nhẹ nhàng  …[+49 more chars]
+
+**Where:**
+- Selector: \`section.banner\`
+
+**Nearby context:**
+- Ancestors: \`main\` → \`div\`
+- Siblings: \`section#intro\` "Intro", \`footer\`
+
+**Element HTML:**
+\`\`\`html
+<section class="banner"><p>Sale</p></section>
+\`\`\`
+
+**DOM snapshot (open in browser):** https://app.test/api/snapshot/demo-shop/pin-stale
+
+_(Server could NOT locate this element in the live source — likely rendered dynamically. Use \`get_source_outline\` → \`read_source_range\` to find it before editing; verify against the element HTML above.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 3 — \`pin-question-answered\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> sửa lại chỗ này
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-question-answered", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`unknown\` — ❓ Type unclear — describe what you see and ask one question before editing.
+
+**Route:** feature-idea — ⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "ở task này có cho back lại recent trên desktop không? tôi nh …[+100 more chars]" → \`Recent = 1 panel/store chung: desktop hiện ở cột trái state-detail khi chat trống; mobile ở cuối panel focused. Bổ sung  …[+100 more chars]\`
+
+**Where:**
+- Selector: \`nav > a.link\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+_(Server could NOT locate this element in the live source — likely rendered dynamically. Use \`get_source_outline\` → \`read_source_range\` to find it before editing; verify against the element HTML above.)_
+
+**❓ You asked 1 clarification question earlier (pin was NEEDS_INFO) — the reviewer's reply is in the comments below. Use it to resolve the ORIGINAL feedback; do NOT re-ask the same thing:**
+  ❔ 2026-06-12 10:00:00: Which link colour do you want?
+
+**Designer comments (1, incl. 1 🔔 new after last apply — auto-surfaced) — read these before assuming the pin is done:**
+  ↪ **Linh** · 2026-06-12 11:00:00 🔔 NEW (after last apply): màu xanh #0055ff
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 4 — \`pin-question-open\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> chỉnh lại cho hợp lý
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`unknown\` — ❓ Type unclear — describe what you see and ask one question before editing.
+
+**Route:** feature-idea — ⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "ở task này có cho back lại recent trên desktop không? tôi nh …[+100 more chars]" → \`Recent = 1 panel/store chung: desktop hiện ở cột trái state-detail khi chat trống; mobile ở cuối panel focused. Bổ sung  …[+100 more chars]\`
+
+**Where:**
+- Selector: \`?\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+_(Server could NOT locate this element in the live source — likely rendered dynamically. Use \`get_source_outline\` → \`read_source_range\` to find it before editing; verify against the element HTML above.)_
+
+**❓ You asked 1 clarification question earlier (pin was NEEDS_INFO) — the reviewer has NOT replied yet. Do NOT guess an answer or edit this pin; leave it parked until the reply arrives (it re-queues automatically):**
+  ❔ 2026-06-12 10:00:00: Do you mean the border or the shadow?
+
+_(1 older comment(s) — pre-apply context, excluded.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 5 — \`pin-memory\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> giỏ hàng cho lên trên header, cạnh x
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-memory", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`reorder\` — → **Reorder / relocate** — adjust DOM/layout; verify both source and destination.
+
+**Route:** structural _(LOW confidence — see below)_ — → structural (move / relocate / layout) — change DOM position/structure; verify layout of BOTH source and destination, not just CSS.
+  ↳ ⚠ Route uncertain: tag conflict: structural 1 vs other classes 2. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "giỏ hàng cho lên trên header, cạnh x" → \`Moved bag button từ bar-tray xuống panel-header next to close X. Markup: .ph-actions container wrapping .ph-bag (32px ro …[+85 more chars]\`
+  - "ở task này có cho back lại recent trên desktop không? tôi nh …[+100 more chars]" → \`Recent = 1 panel/store chung: desktop hiện ở cột trái state-detail khi chat trống; mobile ở cuối panel focused. Bổ sung  …[+100 more chars]\`
+
+**Where:**
+- Selector: \`div.bar > button.bag\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+_(Server could NOT locate this element in the live source — likely rendered dynamically. Use \`get_source_outline\` → \`read_source_range\` to find it before editing; verify against the element HTML above.)_
+
+**Already applied (1) — context, don't redo:**
+  ✓ v5: Moved bag button into the header
+  ⚠ **Drift check:** if \`get_source\` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.
+
+_(1 older comment(s) — pre-apply context, excluded.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+## Batch note
+5 items in this batch — apply each independently. If two pins target the same element, reconcile them; don't double-apply. Work top-to-bottom.
+
+## Finish checklist (do these, don't skip)
+1. **Publish:** \`update_source("demo-shop", html)\` for small files, or \`patch_source("demo-shop", [{find,replace}])\` for files ≥50KB (recommended — avoids output-token truncation). Pushes edits to the live URL.
+2. **Close the loop — for EACH pin you fixed:** call \`mark_applied("demo-shop", [{pin_id, summary}])\` with a one-line summary. One call can batch multiple pin_ids; skip any pin you couldn't fix and say why instead.
+3. **If you can render** (Playwright/MCP screenshot): capture the changed element before/after the fix. Disagreement vs the pin's screenshot → flag, don't hide.
+4. **If you skipped or asked instead of fixing:** say which pin_id and why, so the reviewer can decide.
+"
+`;
+
+exports[`prompt golden output buildPrompt — single pin selected through one of its comments 1`] = `
+"# Apply 1 design feedback item — project \`demo-shop\`
+
+Team feedback pinned on a live prototype. Image & DOM-snapshot links are public URLs. Apply changes to the prototype source HTML/CSS/JS.
+
+## Prompt quality: 38/100 (NEEDS WORK)
+\`\`\`
+Intent      █████░░░░░  50
+On target   ████░░░░░░  36
+Context     █░░░░░░░░░  10  ◄ weakest
+Safe scope  ██████░░░░  58
+Actionable  ████░░░░░░  38
+\`\`\`
+→ Weakest: Context (10). Pin has no image — attach a screenshot of what to fix.
+_⚠ 1/1 pin scored via auto-suggested tags (reviewer hasn't tagged) — score may be optimistic._
+
+## Prototype source (start here — do not hunt)
+Single source file: https://cdn.test/html/demo.html
+- Reading: call \`get_source("demo-shop")\` → full HTML in one call (use this when input window allows). For >200KB files or tight context, slice with \`read_source_range("demo-shop", offset, length)\` — returns {chunk, total_size, has_more}.
+- Publishing — pick the right tool by file size / change scope:
+    • **Targeted edits (RECOMMENDED)**: \`patch_source("demo-shop", [{find, replace, count?}])\` — server-side find/replace, tiny payload. Works for any file size and any model. Each \`find\` must match exactly \`count\` times (default 1); include surrounding context to make it unique. Server rejects atomically on mismatch.
+    • Small files (<50KB) full replace: \`update_source("demo-shop", html)\` — pass full HTML. SERVER REJECTS ≥50KB unless force:true.
+    • Mass rewrite of a ≥50KB file: chunked publish — \`publish_chunked(action="start")\` → repeatedly \`publish_chunked(action="append", session_id, chunk)\` (≤32KB each) → \`publish_chunked(action="commit", session_id)\`. Use only when patch_source isn't practical.
+    • Undo a bad publish: \`revert_source("demo-shop")\` lists backups; pass \`backup_name\` to restore.
+- Manual: download the URL above, edit, re-host. Don't search a repo — the source lives only at that URL.
+
+## Batch focus (auto-detected)
+Auto-classified: 1 feature-idea. Visual → edit CSS directly; behavior/structural → change logic/structure, don't CSS-fix.
+
+## How to interpret this feedback
+- Feedback quality varies — some items are terse or visual-only. When the text is thin, treat the **screenshot, DOM snapshot, element HTML and anchors** as the source of truth for the intent.
+- Resolve vague words ("này / đó / cạnh / to quá / sửa lại") against the **pinned element + its screenshot** — never guess globally.
+- Multiple comments on one item → synthesize into a **single coherent change**; newer comments refine/override older; if they truly conflict, apply the latest and note the conflict.
+- If intent is still unclear after using all evidence, make the **smallest reasonable change** and state your assumption in one line. Do NOT expand scope to "improve" things not asked.
+- **Interpret before you patch:** for EVERY pin, first state one line — \`Understood: <the concrete change you will make>\` — then edit, and pass that same line into \`mark_applied(…, interpretation)\` so the reviewer sees what you understood.
+- **Ask instead of guessing when it's genuinely unclear:** if you cannot commit to a confident interpretation from the feedback + evidence + anchor (or a pin is flagged **below the clarity bar** below), call \`ask_clarification(project, pin_id, question)\` for that pin INSTEAD of inventing a change — it parks the pin as NEEDS_INFO and auto-re-queues once the reviewer replies. Don't ask when the intent is plain; don't guess when it isn't.
+- Prefer shipping a concrete edit over asking — unless it touches shared code or could break another flow, then pause and ask.
+
+## Strict scope
+Edit only each pin's element subtree + CSS/JS targeting it. Grep id/class before touching shared code. Don't refactor unrelated code. If a change needs shared state/handlers → pause & ask. Ship fewer than break a flow.
+
+## Actions — let the user pick before editing
+
+**When there are ≥2 items, present the list below as a multi-select option list (like Claude Code's chooser), default all selected.** Apply only the chosen items, one at a time, then ask before publishing.
+
+**A chooser needs ≥2 distinct options.** If you've narrowed to a SINGLE choice/confirmation (or there is only 1 item), DO NOT open a 1-option chooser — that errors with "invalid tool parameters". Ask a plain yes/no question (or just state your assumption and proceed) instead.
+
+**When done:** after \`update_source\`, CALL \`mark_applied(project, [{pin_id, summary}])\` with a one-line summary per fixed item → the dashboard flips them to "applied" and stores it for review. Don't skip this step.
+
+1. [feature-idea] Linh: sửa lại chỗ này _(terse — lean on evidence)_  \`pin-question-answered\`
+
+---
+
+## Feedback items
+
+### Pin 1 — \`pin-question-answered\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> sửa lại chỗ này
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-question-answered", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`unknown\` — ❓ Type unclear — describe what you see and ask one question before editing.
+
+**Route:** feature-idea — ⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "ở task này có cho back lại recent trên desktop không? tôi nh …[+100 more chars]" → \`Recent = 1 panel/store chung: desktop hiện ở cột trái state-detail khi chat trống; mobile ở cuối panel focused. Bổ sung  …[+100 more chars]\`
+
+**Where:**
+- Selector: \`nav > a.link\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**❓ You asked 1 clarification question earlier (pin was NEEDS_INFO) — the reviewer's reply is in the comments below. Use it to resolve the ORIGINAL feedback; do NOT re-ask the same thing:**
+  ❔ 2026-06-12 10:00:00: Which link colour do you want?
+
+**Designer comments (1 selected) — apply together with the main feedback:**
+  ↪ **Linh** · 2026-06-12 11:00:00 🔔 NEW (after last apply): màu xanh #0055ff
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+## Finish checklist (do these, don't skip)
+1. **Publish:** \`update_source("demo-shop", html)\` for small files, or \`patch_source("demo-shop", [{find,replace}])\` for files ≥50KB (recommended — avoids output-token truncation). Pushes edits to the live URL.
+2. **Close the loop — for EACH pin you fixed:** call \`mark_applied("demo-shop", [{pin_id, summary}])\` with a one-line summary. One call can batch multiple pin_ids; skip any pin you couldn't fix and say why instead.
+3. **If you can render** (Playwright/MCP screenshot): capture the changed element before/after the fix. Disagreement vs the pin's screenshot → flag, don't hide.
+4. **If you skipped or asked instead of fixing:** say which pin_id and why, so the reviewer can decide.
+"
+`;
+
+exports[`prompt golden output buildPrompt — sparse pins and explicitly selected sparse comments 1`] = `
+"# Apply 5 design feedback items — project \`demo-shop\`
+
+Team feedback pinned on a live prototype. Image & DOM-snapshot links are public URLs. Apply changes to the prototype source HTML/CSS/JS.
+
+## Prompt quality: 41/100 (NEEDS WORK)
+\`\`\`
+Intent      ███████░░░  66
+On target   ██░░░░░░░░  24
+Context     █░░░░░░░░░  13  ◄ weakest
+Safe scope  ██████░░░░  55
+Actionable  █████░░░░░  48
+\`\`\`
+→ Weakest: Context (13). Pin has no image — attach a screenshot of what to fix.
+_⚠ 5/5 pins scored via auto-suggested tags (reviewer hasn't tagged) — score may be optimistic._
+
+## Prototype source (start here — do not hunt)
+Single source file: https://cdn.test/html/demo.html
+- Reading: call \`get_source("demo-shop")\` → full HTML in one call (use this when input window allows). For >200KB files or tight context, slice with \`read_source_range("demo-shop", offset, length)\` — returns {chunk, total_size, has_more}.
+- Publishing — pick the right tool by file size / change scope:
+    • **Targeted edits (RECOMMENDED)**: \`patch_source("demo-shop", [{find, replace, count?}])\` — server-side find/replace, tiny payload. Works for any file size and any model. Each \`find\` must match exactly \`count\` times (default 1); include surrounding context to make it unique. Server rejects atomically on mismatch.
+    • Small files (<50KB) full replace: \`update_source("demo-shop", html)\` — pass full HTML. SERVER REJECTS ≥50KB unless force:true.
+    • Mass rewrite of a ≥50KB file: chunked publish — \`publish_chunked(action="start")\` → repeatedly \`publish_chunked(action="append", session_id, chunk)\` (≤32KB each) → \`publish_chunked(action="commit", session_id)\`. Use only when patch_source isn't practical.
+    • Undo a bad publish: \`revert_source("demo-shop")\` lists backups; pass \`backup_name\` to restore.
+- Manual: download the URL above, edit, re-host. Don't search a repo — the source lives only at that URL.
+
+## Batch focus (auto-detected)
+Auto-classified: 2 visual-css · 2 behavior-logic · 1 feature-idea. Visual → edit CSS directly; behavior/structural → change logic/structure, don't CSS-fix.
+
+## How to interpret this feedback
+- Feedback quality varies — some items are terse or visual-only. When the text is thin, treat the **screenshot, DOM snapshot, element HTML and anchors** as the source of truth for the intent.
+- Resolve vague words ("này / đó / cạnh / to quá / sửa lại") against the **pinned element + its screenshot** — never guess globally.
+- Multiple comments on one item → synthesize into a **single coherent change**; newer comments refine/override older; if they truly conflict, apply the latest and note the conflict.
+- If intent is still unclear after using all evidence, make the **smallest reasonable change** and state your assumption in one line. Do NOT expand scope to "improve" things not asked.
+- **Interpret before you patch:** for EVERY pin, first state one line — \`Understood: <the concrete change you will make>\` — then edit, and pass that same line into \`mark_applied(…, interpretation)\` so the reviewer sees what you understood.
+- **Ask instead of guessing when it's genuinely unclear:** if you cannot commit to a confident interpretation from the feedback + evidence + anchor (or a pin is flagged **below the clarity bar** below), call \`ask_clarification(project, pin_id, question)\` for that pin INSTEAD of inventing a change — it parks the pin as NEEDS_INFO and auto-re-queues once the reviewer replies. Don't ask when the intent is plain; don't guess when it isn't.
+- Prefer shipping a concrete edit over asking — unless it touches shared code or could break another flow, then pause and ask.
+
+## Strict scope
+Edit only each pin's element subtree + CSS/JS targeting it. Grep id/class before touching shared code. Don't refactor unrelated code. If a change needs shared state/handlers → pause & ask. Ship fewer than break a flow.
+
+## ⚡ AUTONOMOUS APPLY MODE — no human is watching this chat
+
+This batch comes from the auto-fix loop: the reviewer sees results on the WIDGET (live status + applied summaries), not in this conversation. Therefore:
+- **NO choosers, NO confirmation questions, NO pausing.** Wherever instructions below say "ask / confirm / pause / let the user pick" — instead make the most reasonable assumption, apply it, and STATE the assumption inside the mark_applied summary (that's where the reviewer reads it).
+- **EXCEPTION — \`ask_clarification\` is allowed even here.** If a pin is genuinely un-interpretable (below the clarity bar AND the screenshot / snapshot / anchor don't resolve it), call \`ask_clarification(project, pin_id, question)\` instead of guessing. That is NOT a chooser/confirmation — it writes your question to the pin thread (which the reviewer watches) and parks the pin as NEEDS_INFO until they reply, then it re-queues. Use it sparingly; still ship a concrete edit whenever clarity is adequate, and always state your one-line \`Understood:\` interpretation via \`mark_applied(interpretation)\`.
+- **Minimize tool calls** — each call can cost the user a permission prompt. Combine ALL edits for ALL items into **ONE \`patch_source\` call**, and close the loop in the same call via \`applied:[{pin_id, summary}, …]\`. Target: 1 batch = 1 write call.
+- Only SKIP an item (leave it open, set_ai_status "failed" with a note) when there is genuinely no actionable evidence — never invent a change for an empty pin.
+
+1. [visual-css] anon: đổi màu nút thành đỏ  \`pin-sparse\`
+2. [behavior-logic] anon: animation chuyển trang giật quá, làm mượt hơn  \`pin-sparse-thread\`
+3. [behavior-logic] Linh: chữ nhỏ quá khó đọc trên điện thoại, khoảng cách sát quá _(terse — lean on evidence)_  \`pin-siblings-only\`
+4. [feature-idea] anon: (image-only) _(visual-only)_  \`pin-bare\`
+5. [visual-css] anon: đổi icon giỏ hàng sang màu đen  \`pin-mixed-thread\`
+
+---
+
+## Feedback items
+
+### Pin 1 — \`pin-sparse\`
+
+**Author:** anon · 
+
+**Feedback:**
+> đổi màu nút thành đỏ
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác" → \`.mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}\`
+  - "nút Manage chìm quá, khó thấy là nút bấm" → \`.mode-card.ai .mode-card-btn{border:1px solid #c9ccd1;box-shadow:0 1px 2px rgba(0,0,0,.14)}\`
+
+**Where:**
+- Selector: \`?\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 2 — \`pin-sparse-thread\`
+
+**Author:** anon · 
+
+**Feedback:**
+> animation chuyển trang giật quá, làm mượt hơn
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`unknown\` — ❓ Type unclear — describe what you see and ask one question before editing.
+
+**⚠ Ambiguity signal (churn):** selector \`div.page\` was edited **2 times** — AI often slips here → original feedback is ambiguous. Enable Fermi-mode + confirm before applying, even if the feedback is brief.
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** behavior-logic — ⚠️ behavior/interaction (scroll / animation / state / auto-focus) — do NOT "fix" with static CSS alone; change the logic/handler or propose the interaction. If unsure, ask.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "Khi đoạn conversation dài mà khi kéo lên trên thì cần một ic …[+274 more chars]" → \`FIX bug 'chạy theo text' + notch artifact: (1) Moved #chatJumpDown OUT of scrollable .panel-body → vào .chat-col (non-sc …[+180 more chars]\` ⚠ first attempt was wrong: REVISED: same unified button. Khi generate xong (isStreaming=false) +  …[+130 more chars]
+  - "phần này đẩy lên 12 comments nó giống động thread quá nhiều  …[+46 more chars]" → \`Applied inline note: dim single line (text-muted-foreground), no emerald bg/box. Wall of green gone at 12+ applied items …[+10 more chars]\`
+
+**Where:**
+- Selector: \`div.page\`
+
+**Nearby context:**
+- Ancestors: \`body > main\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**❓ You asked 1 clarification question earlier (pin was NEEDS_INFO) — the reviewer has NOT replied yet. Do NOT guess an answer or edit this pin; leave it parked until the reply arrives (it re-queues automatically):**
+  ❔ : 
+
+**Designer comments (1 selected) — apply together with the main feedback:**
+  ↪ **anon** · : 
+
+**Already applied (1) — context, don't redo:**
+  ✓ : 
+  ⚠ **Drift check:** if \`get_source\` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 3 — \`pin-siblings-only\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> chữ nhỏ quá khó đọc trên điện thoại, khoảng cách sát quá
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-siblings-only", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** behavior-logic _(LOW confidence — see below)_ — ⚠️ behavior/interaction (scroll / animation / state / auto-focus) — do NOT "fix" with static CSS alone; change the logic/handler or propose the interaction. If unsure, ask.
+  ↳ ⚠ Route uncertain: tag conflict: behavior-logic 1 vs other classes 5. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "giỏ hàng cho lên trên header, cạnh x" → \`Moved bag button từ bar-tray xuống panel-header next to close X. Markup: .ph-actions container wrapping .ph-bag (32px ro …[+85 more chars]\`
+  - "Khi đoạn conversation dài mà khi kéo lên trên thì cần một ic …[+274 more chars]" → \`FIX bug 'chạy theo text' + notch artifact: (1) Moved #chatJumpDown OUT of scrollable .panel-body → vào .chat-col (non-sc …[+180 more chars]\` ⚠ first attempt was wrong: REVISED: same unified button. Khi generate xong (isStreaming=false) +  …[+130 more chars]
+
+**Where:**
+- Selector: \`p.caption\`
+
+**Nearby context:**
+- Siblings: \`h2#heading\` "Heading"
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 4 — \`pin-bare\`
+
+**⚠ NO ACTIONABLE EVIDENCE on this pin** — no text, screenshot, DOM snapshot, element HTML, or anchor signature. **Do NOT invent a change.** Ask the reviewer what they meant (\`mark_applied\` only after they reply), or skip this pin and leave it open.
+
+**Author:** anon · 
+
+**Feedback:**
+> (image-only — intent is in the screenshot/snapshot)
+
+**Signal:** clarity=visual · evidence: none (text only)
+
+**Interpret-or-ask (clarity 20/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-bare", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** feature-idea — ⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.
+
+**Where:**
+- Selector: \`?\`
+
+**⚠️ Visual-only — no usable text.** The intended change lives in the screenshot / DOM snapshot. Open them, describe in one line the change you infer, then apply. If nothing is clearly actionable, skip and ask.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+### Pin 5 — \`pin-mixed-thread\`
+
+**Author:** anon · 
+
+**Feedback:**
+> đổi icon giỏ hàng sang màu đen
+
+**Signal:** clarity=clear · evidence: none (text only)
+
+**Interpret first (clarity 74/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).
+
+**Feedback type:** \`quantitative\` — ✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).
+
+**⚠ Ambiguity signal (churn):** selector \`button.bag > svg\` was edited **2 times** — AI often slips here → original feedback is ambiguous. Enable Fermi-mode + confirm before applying, even if the feedback is brief.
+
+**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**
+  - No anchors found in HTML/rect — read the current value via \`get_source\`/snapshot BEFORE estimating.
+  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".
+  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.
+
+**Route:** visual-css — → visual change — a direct CSS edit on the element is fine.
+
+**Similar past fixes (reference — same team, don't copy blindly):**
+  - "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác" → \`.mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}\`
+  - ""Animation rời rạc / 'icon nhảy vào giữa rồi 2 bên thụt sau' …[+47 more chars]" → \`- Fix = cho tất cả property liên quan (width, padding, radius, avatar resize) DÙNG CHUNG 1 duration + 1 easing; bỏ stagg …[+180 more chars]\` ⚠ first attempt was wrong: 2026-05-20, transition resting bar → compact FAB. Em hiểu nhầm là phải …[+130 more chars]
+
+**Where:**
+- Selector: \`button.bag > svg\`
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**❓ You asked 1 clarification question earlier (pin was NEEDS_INFO) — the reviewer has NOT replied yet. Do NOT guess an answer or edit this pin; leave it parked until the reply arrives (it re-queues automatically):**
+  ❔ 2026-06-11 08:00:00: Pure black or the brand ink colour?
+
+**Designer comments (1 selected) — apply together with the main feedback:**
+  ↪ **anon** · : ink
+
+**Already applied (1) — context, don't redo:**
+  ✓ v7: Changed the bag icon fill to #111
+  ⚠ **Drift check:** if \`get_source\` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+## Batch note
+5 items in this batch — apply each independently. If two pins target the same element, reconcile them; don't double-apply. Work top-to-bottom.
+
+## Finish checklist (do these, don't skip)
+1. **Publish:** \`update_source("demo-shop", html)\` for small files, or \`patch_source("demo-shop", [{find,replace}])\` for files ≥50KB (recommended — avoids output-token truncation). Pushes edits to the live URL.
+2. **Close the loop — for EACH pin you fixed:** call \`mark_applied("demo-shop", [{pin_id, summary}])\` with a one-line summary. One call can batch multiple pin_ids; skip any pin you couldn't fix and say why instead.
+3. **If you can render** (Playwright/MCP screenshot): capture the changed element before/after the fix. Disagreement vs the pin's screenshot → flag, don't hide.
+4. **If you skipped or asked instead of fixing:** say which pin_id and why, so the reviewer can decide.
+"
+`;
+
+exports[`prompt golden output locatePin — every matching strategy 1`] = `
+[
+  {
+    "location": {
+      "line": 7,
+      "via": "textsig",
+      "window": "<!doctype html>
+<html>
+<head><title>Demo</title></head>
+<body>
+<main>
+  <section class="hero">
+    <h1 id="hero-title" class="title">Welcome to the Markloop demo</h1>
+  </section>
+  <div class="card">
+    <button class="cta">Buy   now for a
+      limited time</button>
+  </div>
+  <header><img class="logo" src="logo.png"></header>
+  <div class="toolbar"><button class="save primary">Save</button></div>
+  <ul class="menu"><li class="item">One</li></ul>
+  <ul class="menu"><li class="item">Two</li></ul>
+  <nav class="side"><a class="link">Docs</a></nav>
+  <footer><a class="link">Terms</a></footer>
+  <p class="note">Short text</p>
+</main>
+</body>
+</html>",
+    },
+    "pin_id": "pin-clear",
+  },
+  {
+    "location": {
+      "line": 10,
+      "via": "textsig-tolerant",
+      "window": "<!doctype html>
+<html>
+<head><title>Demo</title></head>
+<body>
+<main>
+  <section class="hero">
+    <h1 id="hero-title" class="title">Welcome to the Markloop demo</h1>
+  </section>
+  <div class="card">
+    <button class="cta">Buy   now for a
+      limited time</button>
+  </div>
+  <header><img class="logo" src="logo.png"></header>
+  <div class="toolbar"><button class="save primary">Save</button></div>
+  <ul class="menu"><li class="item">One</li></ul>
+  <ul class="menu"><li class="item">Two</li></ul>
+  <nav class="side"><a class="link">Docs</a></nav>
+  <footer><a class="link">Terms</a></footer>
+  <p class="note">Short text</p>
+</main>
+</body>
+</html>",
+    },
+    "pin_id": "pin-churn",
+  },
+  {
+    "location": {
+      "line": 13,
+      "via": "selector-class",
+      "window": "<!doctype html>
+<html>
+<head><title>Demo</title></head>
+<body>
+<main>
+  <section class="hero">
+    <h1 id="hero-title" class="title">Welcome to the Markloop demo</h1>
+  </section>
+  <div class="card">
+    <button class="cta">Buy   now for a
+      limited time</button>
+  </div>
+  <header><img class="logo" src="logo.png"></header>
+  <div class="toolbar"><button class="save primary">Save</button></div>
+  <ul class="menu"><li class="item">One</li></ul>
+  <ul class="menu"><li class="item">Two</li></ul>
+  <nav class="side"><a class="link">Docs</a></nav>
+  <footer><a class="link">Terms</a></footer>
+  <p class="note">Short text</p>
+</main>
+</body>
+</html>",
+    },
+    "pin_id": "pin-visual",
+  },
+  {
+    "location": {
+      "line": 14,
+      "via": "selector-class",
+      "window": "<!doctype html>
+<html>
+<head><title>Demo</title></head>
+<body>
+<main>
+  <section class="hero">
+    <h1 id="hero-title" class="title">Welcome to the Markloop demo</h1>
+  </section>
+  <div class="card">
+    <button class="cta">Buy   now for a
+      limited time</button>
+  </div>
+  <header><img class="logo" src="logo.png"></header>
+  <div class="toolbar"><button class="save primary">Save</button></div>
+  <ul class="menu"><li class="item">One</li></ul>
+  <ul class="menu"><li class="item">Two</li></ul>
+  <nav class="side"><a class="link">Docs</a></nav>
+  <footer><a class="link">Terms</a></footer>
+  <p class="note">Short text</p>
+</main>
+</body>
+</html>",
+    },
+    "pin_id": "pin-reorder",
+  },
+  {
+    "location": {
+      "line": 15,
+      "via": "selector-class",
+      "window": "<!doctype html>
+<html>
+<head><title>Demo</title></head>
+<body>
+<main>
+  <section class="hero">
+    <h1 id="hero-title" class="title">Welcome to the Markloop demo</h1>
+  </section>
+  <div class="card">
+    <button class="cta">Buy   now for a
+      limited time</button>
+  </div>
+  <header><img class="logo" src="logo.png"></header>
+  <div class="toolbar"><button class="save primary">Save</button></div>
+  <ul class="menu"><li class="item">One</li></ul>
+  <ul class="menu"><li class="item">Two</li></ul>
+  <nav class="side"><a class="link">Docs</a></nav>
+  <footer><a class="link">Terms</a></footer>
+  <p class="note">Short text</p>
+</main>
+</body>
+</html>",
+    },
+    "pin_id": "loc-multi-class",
+  },
+  {
+    "location": {
+      "line": 17,
+      "via": "selector-class",
+      "window": "<!doctype html>
+<html>
+<head><title>Demo</title></head>
+<body>
+<main>
+  <section class="hero">
+    <h1 id="hero-title" class="title">Welcome to the Markloop demo</h1>
+  </section>
+  <div class="card">
+    <button class="cta">Buy   now for a
+      limited time</button>
+  </div>
+  <header><img class="logo" src="logo.png"></header>
+  <div class="toolbar"><button class="save primary">Save</button></div>
+  <ul class="menu"><li class="item">One</li></ul>
+  <ul class="menu"><li class="item">Two</li></ul>
+  <nav class="side"><a class="link">Docs</a></nav>
+  <footer><a class="link">Terms</a></footer>
+  <p class="note">Short text</p>
+</main>
+</body>
+</html>",
+    },
+    "pin_id": "loc-ancestor",
+  },
+  {
+    "location": {
+      "line": 19,
+      "via": "selector-class",
+      "window": "<!doctype html>
+<html>
+<head><title>Demo</title></head>
+<body>
+<main>
+  <section class="hero">
+    <h1 id="hero-title" class="title">Welcome to the Markloop demo</h1>
+  </section>
+  <div class="card">
+    <button class="cta">Buy   now for a
+      limited time</button>
+  </div>
+  <header><img class="logo" src="logo.png"></header>
+  <div class="toolbar"><button class="save primary">Save</button></div>
+  <ul class="menu"><li class="item">One</li></ul>
+  <ul class="menu"><li class="item">Two</li></ul>
+  <nav class="side"><a class="link">Docs</a></nav>
+  <footer><a class="link">Terms</a></footer>
+  <p class="note">Short text</p>
+</main>
+</body>
+</html>",
+    },
+    "pin_id": "loc-single-class",
+  },
+  {
+    "location": {
+      "line": 19,
+      "via": "short-text",
+      "window": "<!doctype html>
+<html>
+<head><title>Demo</title></head>
+<body>
+<main>
+  <section class="hero">
+    <h1 id="hero-title" class="title">Welcome to the Markloop demo</h1>
+  </section>
+  <div class="card">
+    <button class="cta">Buy   now for a
+      limited time</button>
+  </div>
+  <header><img class="logo" src="logo.png"></header>
+  <div class="toolbar"><button class="save primary">Save</button></div>
+  <ul class="menu"><li class="item">One</li></ul>
+  <ul class="menu"><li class="item">Two</li></ul>
+  <nav class="side"><a class="link">Docs</a></nav>
+  <footer><a class="link">Terms</a></footer>
+  <p class="note">Short text</p>
+</main>
+</body>
+</html>",
+    },
+    "pin_id": "loc-short-text",
+  },
+  {
+    "location": {
+      "line": 7,
+      "via": "id",
+      "window": "<!doctype html>
+<html>
+<head><title>Demo</title></head>
+<body>
+<main>
+  <section class="hero">
+    <h1 id="hero-title" class="title">Welcome to the Markloop demo</h1>
+  </section>
+  <div class="card">
+    <button class="cta">Buy   now for a
+      limited time</button>
+  </div>
+  <header><img class="logo" src="logo.png"></header>
+  <div class="toolbar"><button class="save primary">Save</button></div>
+  <ul class="menu"><li class="item">One</li></ul>
+  <ul class="menu"><li class="item">Two</li></ul>
+  <nav class="side"><a class="link">Docs</a></nav>
+  <footer><a class="link">Terms</a></footer>
+  <p class="note">Short text</p>
+</main>
+</body>
+</html>",
+    },
+    "pin_id": "loc-id-only",
+  },
+  {
+    "location": null,
+    "pin_id": "loc-missing",
+  },
+  {
+    "location": null,
+    "pin_id": "loc-text-wrong-class",
+  },
+]
+`;
+
+exports[`prompt golden output per-pin signals used by MCP tools and the prompt API 1`] = `
+[
+  {
+    "auto": [
+      "color",
+      "type",
+      "reproduce",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: Safe scope (60). Touching a bit wide — drop expansion tags to stay safe.",
+    "negatives": 0,
+    "pin_id": "pin-clear",
+    "routeConfidence": {
+      "confidence": "high",
+      "reason": "2 tags vote visual-css, no conflict",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 89,
+      "clarity": 92,
+      "evidence": 100,
+      "overall": 88,
+      "scope": 60,
+      "target": 100,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "color",
+      "type",
+      "size-down",
+      "spacing",
+      "align",
+      "polish",
+      "reproduce",
+    ],
+    "weakest": "scope",
+  },
+  {
+    "auto": [
+      "size-down",
+      "color",
+      "copy",
+    ],
+    "clarity": "terse",
+    "hint": "Weakest: Actionable (15). Not specific enough — add numbers (px, color code) or a change-type tag.",
+    "negatives": 0,
+    "pin_id": "pin-churn",
+    "routeConfidence": {
+      "confidence": "high",
+      "reason": "2 tags vote visual-css, no conflict",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 15,
+      "clarity": 20,
+      "evidence": 40,
+      "overall": 39,
+      "scope": 60,
+      "target": 60,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "size-down",
+      "size-up",
+      "color",
+      "copy",
+      "state",
+      "radius",
+      "spacing",
+    ],
+    "weakest": "action",
+  },
+  {
+    "auto": [
+      "size-down",
+      "reproduce",
+      "spacing",
+      "color",
+    ],
+    "clarity": "visual",
+    "hint": "Weakest: Actionable (29). Not specific enough — add numbers (px, color code) or a change-type tag.",
+    "negatives": 0,
+    "pin_id": "pin-visual",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "tag conflict: feature-idea 1 vs other classes 1",
+      "type": "feature-idea",
+    },
+    "routeType": "feature-idea",
+    "score": {
+      "action": 29,
+      "clarity": 38,
+      "evidence": 50,
+      "overall": 41,
+      "scope": 52,
+      "target": 36,
+    },
+    "similarFixes": 0,
+    "suggested": [
+      "reproduce",
+      "ask",
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "action",
+  },
+  {
+    "auto": [
+      "size-down",
+      "spacing",
+      "ask",
+    ],
+    "clarity": "visual",
+    "hint": "Weakest: On target (5). AI may target the wrong spot — attach a screenshot of the pinned area.",
+    "negatives": 0,
+    "pin_id": "pin-empty",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes feature-idea",
+      "type": "feature-idea",
+    },
+    "routeType": "feature-idea",
+    "score": {
+      "action": 26,
+      "clarity": 36,
+      "evidence": 5,
+      "overall": 26,
+      "scope": 58,
+      "target": 5,
+    },
+    "similarFixes": 0,
+    "suggested": [
+      "ask",
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "target",
+  },
+  {
+    "auto": [
+      "size-down",
+      "spacing",
+      "color",
+    ],
+    "clarity": "terse",
+    "hint": "Weakest: On target (5). AI may target the wrong spot — attach a screenshot of the pinned area.",
+    "negatives": 0,
+    "pin_id": "pin-noise",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "no intent tags — defaulted to visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 43,
+      "clarity": 58,
+      "evidence": 10,
+      "overall": 35,
+      "scope": 58,
+      "target": 5,
+    },
+    "similarFixes": 0,
+    "suggested": [
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "target",
+  },
+  {
+    "auto": [
+      "state",
+      "size-down",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: Context (20). Pin has no image — attach a screenshot of what to fix.",
+    "negatives": 0,
+    "pin_id": "pin-build",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "tag conflict: structural 1 vs other classes 1",
+      "type": "structural",
+    },
+    "routeType": "structural",
+    "score": {
+      "action": 59,
+      "clarity": 84,
+      "evidence": 20,
+      "overall": 47,
+      "scope": 34,
+      "target": 36,
+    },
+    "similarFixes": 1,
+    "suggested": [
+      "add",
+      "state",
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "evidence",
+  },
+  {
+    "auto": [
+      "size-down",
+      "spacing",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: On target (5). AI may target the wrong spot — attach a screenshot of the pinned area.",
+    "negatives": 0,
+    "pin_id": "pin-aesthetic",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 69,
+      "clarity": 96,
+      "evidence": 10,
+      "overall": 48,
+      "scope": 58,
+      "target": 5,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "polish",
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+    ],
+    "weakest": "target",
+  },
+  {
+    "auto": [
+      "responsive",
+      "size-down",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: On target (5). AI may target the wrong spot — attach a screenshot of the pinned area.",
+    "negatives": 0,
+    "pin_id": "pin-bug",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes behavior-logic",
+      "type": "behavior-logic",
+    },
+    "routeType": "behavior-logic",
+    "score": {
+      "action": 64,
+      "clarity": 90,
+      "evidence": 20,
+      "overall": 46,
+      "scope": 52,
+      "target": 5,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "responsive",
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "target",
+  },
+  {
+    "auto": [
+      "size-down",
+      "spacing",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: On target (5). AI may target the wrong spot — attach a screenshot of the pinned area.",
+    "negatives": 0,
+    "pin_id": "pin-variant",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "no intent tags — defaulted to visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 69,
+      "clarity": 96,
+      "evidence": 20,
+      "overall": 50,
+      "scope": 58,
+      "target": 5,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "target",
+  },
+  {
+    "auto": [
+      "align",
+      "spacing",
+      "size-down",
+    ],
+    "clarity": "terse",
+    "hint": "Weakest: Context (10). Pin has no image — attach a screenshot of what to fix.",
+    "negatives": 0,
+    "pin_id": "pin-reorder",
+    "routeConfidence": {
+      "confidence": "high",
+      "reason": "2 tags vote visual-css, no conflict",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 33,
+      "clarity": 46,
+      "evidence": 10,
+      "overall": 36,
+      "scope": 54,
+      "target": 36,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "align",
+      "spacing",
+      "size-down",
+      "color",
+      "copy",
+      "state",
+      "radius",
+    ],
+    "weakest": "evidence",
+  },
+  {
+    "auto": [
+      "size-down",
+      "spacing",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: On target (5). AI may target the wrong spot — attach a screenshot of the pinned area.",
+    "negatives": 0,
+    "pin_id": "pin-behavior",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "no intent tags — defaulted to visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 69,
+      "clarity": 96,
+      "evidence": 20,
+      "overall": 50,
+      "scope": 58,
+      "target": 5,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "target",
+  },
+  {
+    "auto": [
+      "size-down",
+      "spacing",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: On target (5). AI may target the wrong spot — attach a screenshot of the pinned area.",
+    "negatives": 0,
+    "pin_id": "pin-unknown",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "no intent tags — defaulted to visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 69,
+      "clarity": 96,
+      "evidence": 10,
+      "overall": 48,
+      "scope": 58,
+      "target": 5,
+    },
+    "similarFixes": 0,
+    "suggested": [
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "target",
+  },
+  {
+    "auto": [
+      "color",
+      "size-down",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: On target (36). AI may target the wrong spot — attach a screenshot of the pinned area.",
+    "negatives": 0,
+    "pin_id": "pin-stale",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 69,
+      "clarity": 96,
+      "evidence": 60,
+      "overall": 64,
+      "scope": 58,
+      "target": 36,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "color",
+      "size-down",
+      "spacing",
+      "align",
+      "polish",
+    ],
+    "weakest": "target",
+  },
+  {
+    "auto": [
+      "size-down",
+      "spacing",
+      "color",
+    ],
+    "clarity": "terse",
+    "hint": "Weakest: Context (10). Pin has no image — attach a screenshot of what to fix.",
+    "negatives": 0,
+    "pin_id": "pin-question-answered",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes feature-idea",
+      "type": "feature-idea",
+    },
+    "routeType": "feature-idea",
+    "score": {
+      "action": 38,
+      "clarity": 50,
+      "evidence": 10,
+      "overall": 38,
+      "scope": 58,
+      "target": 36,
+    },
+    "similarFixes": 1,
+    "suggested": [
+      "ask",
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "evidence",
+  },
+  {
+    "auto": [
+      "size-down",
+      "spacing",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: On target (5). AI may target the wrong spot — attach a screenshot of the pinned area.",
+    "negatives": 0,
+    "pin_id": "pin-question-open",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes feature-idea",
+      "type": "feature-idea",
+    },
+    "routeType": "feature-idea",
+    "score": {
+      "action": 38,
+      "clarity": 50,
+      "evidence": 10,
+      "overall": 32,
+      "scope": 58,
+      "target": 5,
+    },
+    "similarFixes": 1,
+    "suggested": [
+      "ask",
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "target",
+  },
+  {
+    "auto": [
+      "align",
+      "spacing",
+      "move",
+    ],
+    "clarity": "terse",
+    "hint": "Weakest: Context (10). Pin has no image — attach a screenshot of what to fix.",
+    "negatives": 0,
+    "pin_id": "pin-memory",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "tag conflict: structural 1 vs other classes 2",
+      "type": "structural",
+    },
+    "routeType": "structural",
+    "score": {
+      "action": 33,
+      "clarity": 46,
+      "evidence": 10,
+      "overall": 36,
+      "scope": 54,
+      "target": 36,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "align",
+      "spacing",
+      "move",
+      "size-down",
+      "color",
+      "copy",
+      "state",
+    ],
+    "weakest": "evidence",
+  },
+  {
+    "auto": [
+      "state",
+      "size-down",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: Context (20). Pin has no image — attach a screenshot of what to fix.",
+    "negatives": 0,
+    "pin_id": "pin-memory-reason",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "tag conflict: structural 1 vs other classes 1",
+      "type": "structural",
+    },
+    "routeType": "structural",
+    "score": {
+      "action": 59,
+      "clarity": 84,
+      "evidence": 20,
+      "overall": 50,
+      "scope": 49,
+      "target": 36,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "hide",
+      "state",
+      "size-down",
+      "color",
+      "copy",
+      "radius",
+      "spacing",
+    ],
+    "weakest": "evidence",
+  },
+  {
+    "auto": [
+      "color",
+      "size-down",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: On target (5). AI may target the wrong spot — attach a screenshot of the pinned area.",
+    "negatives": 0,
+    "pin_id": "pin-sparse",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 69,
+      "clarity": 96,
+      "evidence": 10,
+      "overall": 48,
+      "scope": 58,
+      "target": 5,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "color",
+      "size-down",
+      "spacing",
+      "align",
+      "polish",
+    ],
+    "weakest": "target",
+  },
+  {
+    "auto": [
+      "anim",
+      "size-down",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: Context (20). Pin has no image — attach a screenshot of what to fix.",
+    "negatives": 0,
+    "pin_id": "pin-sparse-thread",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes behavior-logic",
+      "type": "behavior-logic",
+    },
+    "routeType": "behavior-logic",
+    "score": {
+      "action": 64,
+      "clarity": 90,
+      "evidence": 20,
+      "overall": 52,
+      "scope": 52,
+      "target": 36,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "anim",
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "evidence",
+  },
+  {
+    "auto": [
+      "size-up",
+      "color",
+      "responsive",
+    ],
+    "clarity": "terse",
+    "hint": "Weakest: Actionable (15). Not specific enough — add numbers (px, color code) or a change-type tag.",
+    "negatives": 0,
+    "pin_id": "pin-siblings-only",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "tag conflict: behavior-logic 1 vs other classes 5",
+      "type": "behavior-logic",
+    },
+    "routeType": "behavior-logic",
+    "score": {
+      "action": 15,
+      "clarity": 20,
+      "evidence": 20,
+      "overall": 27,
+      "scope": 46,
+      "target": 36,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "size-up",
+      "size-down",
+      "color",
+      "responsive",
+      "spacing",
+      "type",
+      "align",
+    ],
+    "weakest": "action",
+  },
+  {
+    "auto": [
+      "copy",
+      "size-down",
+      "match",
+    ],
+    "clarity": "terse",
+    "hint": "Weakest: Context (20). Pin has no image — attach a screenshot of what to fix.",
+    "negatives": 0,
+    "pin_id": "pin-two-questions-answered",
+    "routeConfidence": {
+      "confidence": "high",
+      "reason": "3 tags vote visual-css, no conflict",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 33,
+      "clarity": 54,
+      "evidence": 20,
+      "overall": 39,
+      "scope": 54,
+      "target": 36,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "copy",
+      "match",
+      "reproduce",
+      "size-down",
+      "color",
+      "state",
+      "radius",
+    ],
+    "weakest": "evidence",
+  },
+  {
+    "auto": [
+      "align",
+      "spacing",
+      "scroll",
+    ],
+    "clarity": "terse",
+    "hint": "Weakest: Context (20). Pin has no image — attach a screenshot of what to fix.",
+    "negatives": 0,
+    "pin_id": "pin-two-questions-open",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "tag conflict: behavior-logic 1 vs other classes 2",
+      "type": "behavior-logic",
+    },
+    "routeType": "behavior-logic",
+    "score": {
+      "action": 38,
+      "clarity": 52,
+      "evidence": 20,
+      "overall": 40,
+      "scope": 52,
+      "target": 36,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "align",
+      "spacing",
+      "scroll",
+      "size-down",
+      "color",
+      "polish",
+    ],
+    "weakest": "evidence",
+  },
+  {
+    "auto": [
+      "size-down",
+      "spacing",
+      "ask",
+    ],
+    "clarity": "visual",
+    "hint": "Weakest: On target (5). AI may target the wrong spot — attach a screenshot of the pinned area.",
+    "negatives": 0,
+    "pin_id": "pin-bare",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes feature-idea",
+      "type": "feature-idea",
+    },
+    "routeType": "feature-idea",
+    "score": {
+      "action": 26,
+      "clarity": 36,
+      "evidence": 5,
+      "overall": 26,
+      "scope": 58,
+      "target": 5,
+    },
+    "similarFixes": 0,
+    "suggested": [
+      "ask",
+      "size-down",
+      "spacing",
+      "color",
+      "align",
+      "polish",
+    ],
+    "weakest": "target",
+  },
+  {
+    "auto": [
+      "color",
+      "size-down",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: Context (10). Pin has no image — attach a screenshot of what to fix.",
+    "negatives": 0,
+    "pin_id": "pin-mixed-thread",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "score": {
+      "action": 64,
+      "clarity": 90,
+      "evidence": 10,
+      "overall": 52,
+      "scope": 60,
+      "target": 36,
+    },
+    "similarFixes": 5,
+    "suggested": [
+      "color",
+      "size-down",
+      "copy",
+      "state",
+      "radius",
+      "spacing",
+    ],
+    "weakest": "evidence",
+  },
+  {
+    "auto": [
+      "radius",
+      "shadow",
+      "size-down",
+    ],
+    "clarity": "clear",
+    "hint": "Weakest: Context (20). Pin has no image — attach a screenshot of what to fix.",
+    "negatives": 0,
+    "pin_id": "pin-radius-shadow",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "tag conflict: feature-idea 1 vs other classes 3",
+      "type": "feature-idea",
+    },
+    "routeType": "feature-idea",
+    "score": {
+      "action": 38,
+      "clarity": 50,
+      "evidence": 20,
+      "overall": 39,
+      "scope": 52,
+      "target": 36,
+    },
+    "similarFixes": 0,
+    "suggested": [
+      "polish",
+      "ask",
+      "radius",
+      "shadow",
+      "size-down",
+      "spacing",
+      "color",
+    ],
+    "weakest": "evidence",
+  },
+]
+`;
+
+exports[`prompt golden output retrieveFixes — ranked matches from the fix memory 1`] = `
+[
+  {
+    "feedback": "giỏ hàng cho lên trên header, cạnh x",
+    "fix": "Moved bag button từ bar-tray xuống panel-header next to close X. Markup: .ph-actions container wrapping .ph-bag (32px round, hover cream-tint) + .ph-close. Red-dot badge giữ behavior (display khi has-bag).",
+    "reason": null,
+    "src": "corpus",
+    "type": "behavior-logic",
+  },
+  {
+    "feedback": "Khi đoạn conversation dài mà khi kéo lên trên thì cần một icon chevolet down để xuống dứoi cùng của conversation (bắt được last messenger ở dứoi cùng) trải nghiệm ux || [làm rõ thêm]: Giống như trải nghiệm của Chatgpt, khi đang scroll ngược lên tầm 30-40% viewport của ô chat thì sẽ có button icon để kéo xuống dứoi last messenger lại",
+    "fix": "FIX bug 'chạy theo text' + notch artifact: (1) Moved #chatJumpDown OUT of scrollable .panel-body → vào .chat-col (non-scroll parent) as sibling. (2) position: absolute, bottom 16px, left 50% + translateX(-50%) → anchored fixed bottom-center, KHÔNG scroll theo content. (3) .chat-col thêm position: re",
+    "reason": "REVISED: same unified button. Khi generate xong (isStreaming=false) + content below viewport OR user scroll lên ≥30% viewport (clientHeight*0.3) → button shows ↓ chevron. At bottom + not streaming → h",
+    "src": "corpus",
+    "type": "behavior-logic",
+  },
+  {
+    "feedback": "logic của việc history dropdown này nữa, khi nào thì sẽ tạo session mới khi nào cũ, có update thêm logic cho add session mới hay không?",
+    "fix": "Chốt mô hình: 1 conversation 'open' / session, đa lượt (append), KHÔNG xoá thread mỗi query. Tạo MỚI khi: chưa có conversation open / bấm New chat (+) / auto-resolve hết hạn. Thêm nút New chat. Tái sử dụng lifecycle codebase (getConversationBySessionId / getLatestOpenConversation / createConversatio",
+    "reason": null,
+    "src": "corpus",
+    "type": "behavior-logic",
+  },
+]
+`;
+
+exports[`prompt golden output retrieveFixes — ranked matches from the fix memory 2`] = `
+[
+  {
+    "feedback": "chữ New màu chói quá, đổi tông nhẹ giống các nhãn khác",
+    "fix": ".mode-card.ai .mode-card-status.new{background:#fff;color:#5f6b76;border:1px solid #d9dde2}",
+    "reason": null,
+    "src": "task",
+    "type": "visual-css",
+  },
+  {
+    "feedback": "Background màu tím, chữ màu tím nhìn quá AI",
+    "fix": "AI bar (AI Agent handled...) bỏ nền tím + chữ tím: re-tone token --bg-magic/--text-magic/--icon-magic sang slate trung tính (light + dark mode).",
+    "reason": null,
+    "src": "live",
+    "type": "visual-css",
+  },
+]
+`;
+
+exports[`prompt golden output scorePrompt — batch scores with and without reviewer tags 1`] = `
+{
+  "action": 41,
+  "clarity": 55,
+  "evidence": 22,
+  "overall": 43,
+  "scope": 71,
+  "target": 27,
+}
+`;
+
+exports[`prompt golden output scorePrompt — batch scores with and without reviewer tags 2`] = `
+{
+  "action": 41,
+  "clarity": 55,
+  "evidence": 22,
+  "overall": 44,
+  "scope": 73,
+  "target": 27,
+}
+`;
+
+exports[`prompt golden output suggestTags — element kind inferred from tag and role 1`] = `
+[
+  {
+    "pin_id": "kind-icon",
+    "routeConfidence": {
+      "confidence": "high",
+      "reason": "2 tags vote visual-css, no conflict",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "suggested": [
+      "size-down",
+      "size-up",
+      "color",
+      "align",
+    ],
+  },
+  {
+    "pin_id": "kind-button",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "suggested": [
+      "type",
+      "size-down",
+      "color",
+      "copy",
+      "state",
+      "radius",
+      "spacing",
+    ],
+  },
+  {
+    "pin_id": "kind-link",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "no intent tags — defaulted to visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "suggested": [
+      "color",
+      "copy",
+      "state",
+      "type",
+    ],
+  },
+  {
+    "pin_id": "kind-image",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes feature-idea",
+      "type": "feature-idea",
+    },
+    "routeType": "feature-idea",
+    "suggested": [
+      "ask",
+      "reproduce",
+      "size-down",
+      "responsive",
+      "radius",
+    ],
+  },
+  {
+    "pin_id": "kind-input",
+    "routeConfidence": {
+      "confidence": "low",
+      "reason": "no intent tags — defaulted to visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "suggested": [
+      "spacing",
+      "state",
+      "copy",
+      "align",
+      "size-up",
+    ],
+  },
+  {
+    "pin_id": "kind-text",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "suggested": [
+      "type",
+      "copy",
+      "color",
+      "spacing",
+    ],
+  },
+  {
+    "pin_id": "kind-list",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "suggested": [
+      "spacing",
+      "layout",
+      "align",
+    ],
+  },
+  {
+    "pin_id": "kind-container",
+    "routeConfidence": {
+      "confidence": "medium",
+      "reason": "1 tag votes visual-css",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "suggested": [
+      "polish",
+      "layout",
+      "spacing",
+      "align",
+      "responsive",
+    ],
+  },
+  {
+    "pin_id": "kind-role",
+    "routeConfidence": {
+      "confidence": "high",
+      "reason": "2 tags vote visual-css, no conflict",
+      "type": "visual-css",
+    },
+    "routeType": "visual-css",
+    "suggested": [
+      "align",
+      "spacing",
+      "state",
+      "copy",
+      "size-up",
+    ],
+  },
+]
+`;
+
+exports[`prompt golden output tag catalogue 1`] = `
+[
+  {
+    "group": "Change type",
+    "tags": [
+      {
+        "id": "size-down",
+        "label": "Smaller",
+        "pre": "reduce the pinned element's size (font-size / width / height / padding as fits) — keep proportions and readability.",
+        "tip": "Shrink the element (keep it proportional and readable)",
+      },
+      {
+        "id": "size-up",
+        "label": "Bigger",
+        "pre": "increase the pinned element's size proportionally; don't overflow its container.",
+        "tip": "Enlarge the element without overflowing its container",
+      },
+      {
+        "id": "spacing",
+        "label": "Spacing",
+        "pre": "adjust only spacing (margin / padding / gap) around the element, using the existing spacing scale.",
+        "tip": "Adjust margin / padding / gap around it",
+      },
+      {
+        "id": "align",
+        "label": "Align / position",
+        "pre": "fix alignment / position of the element relative to its container or siblings.",
+        "tip": "Re-align position relative to container or siblings",
+      },
+      {
+        "id": "color",
+        "label": "Recolor",
+        "pre": "change color (text / background / border). Reuse an existing color token/variable if one matches — no random new hex.",
+        "tip": "Change text / background / border color (prefer existing tokens)",
+      },
+      {
+        "id": "type",
+        "label": "Font / text",
+        "pre": "adjust typography (font-family / size / weight / line-height) on the element only.",
+        "tip": "Adjust font, size, or weight",
+      },
+      {
+        "id": "copy",
+        "label": "Edit text",
+        "pre": "edit the wording / copy of the element; keep markup and styles intact.",
+        "tip": "Edit wording, keep markup and styles intact",
+      },
+      {
+        "id": "radius",
+        "label": "Round corners",
+        "pre": "adjust border-radius on the element.",
+        "tip": "Adjust border-radius",
+      },
+      {
+        "id": "shadow",
+        "label": "Shadow",
+        "pre": "adjust box-shadow / elevation on the element.",
+        "tip": "Adjust box-shadow / elevation",
+      },
+      {
+        "id": "hide",
+        "label": "Hide / delete",
+        "pre": "hide or remove this element and clean up now-empty wrappers; confirm nothing else depends on it.",
+        "tip": "Hide or remove this element",
+      },
+      {
+        "id": "add",
+        "label": "Add new",
+        "pre": "add a new element / state at this location, matching surrounding markup & styles.",
+        "tip": "Add a new element / state here",
+      },
+      {
+        "id": "layout",
+        "label": "Layout",
+        "pre": "adjust the element's layout (flex / grid / order / wrap) within its own subtree only.",
+        "tip": "Adjust layout (flex / grid / order) within its subtree",
+      },
+      {
+        "id": "responsive",
+        "label": "Responsive",
+        "pre": "fix responsive / mobile behavior for this element; verify at small widths.",
+        "tip": "Fix display on mobile / small screens",
+      },
+      {
+        "id": "anim",
+        "label": "Animation",
+        "pre": "adjust animation / transition timing or trigger on the element.",
+        "tip": "Adjust animation / transition",
+      },
+      {
+        "id": "state",
+        "label": "Hover / active",
+        "pre": "fix an interaction state (hover / active / focus / disabled) styling for the element.",
+        "tip": "Fix hover / active / disabled state styling",
+      },
+      {
+        "id": "move",
+        "label": "Move",
+        "pre": "relocate the element to a different position or parent (e.g., into the header) — move the node and keep its styles; verify layout of both source and destination.",
+        "tip": "Move the element to a different position or container",
+      },
+      {
+        "id": "scroll",
+        "label": "Scroll / bottom",
+        "pre": "fix scroll behavior (auto-scroll to bottom on new content, or a jump-to-bottom control); keep the view pinned when the user is near the bottom.",
+        "tip": "Scroll behavior: auto-scroll, jump-to-bottom",
+      },
+    ],
+  },
+  {
+    "group": "Intent",
+    "tags": [
+      {
+        "id": "reproduce",
+        "label": "Reproduce from image",
+        "pre": "a reference image is attached — reproduce THAT look (layout / spacing / colors / text) on the element. The image is the TARGET state, not the current one.",
+        "tip": "Attached image is the target — reproduce it exactly",
+      },
+      {
+        "id": "match",
+        "label": "Match siblings",
+        "pre": "make the element visually consistent with its sibling / peer elements; inspect the siblings in the DOM snapshot first.",
+        "tip": "Make it visually consistent with sibling elements",
+      },
+      {
+        "id": "polish",
+        "label": "Cleaner",
+        "pre": "subjective polish — apply a tasteful, minimal improvement (hierarchy / spacing / alignment) within this subtree only. No redesign, no scope creep.",
+        "tip": "Light polish for clarity and aesthetics, no redesign",
+      },
+      {
+        "id": "ask",
+        "label": "Unclear → ask",
+        "pre": "if intent stays ambiguous after all evidence, do NOT edit — describe what you see and ask one specific question.",
+        "tip": "Intent unclear — ask before editing",
+      },
+    ],
+  },
+]
+`;
+
+exports[`prompt golden output tag catalogue 2`] = `
+{
+  "add": {
+    "group": "Change type",
+    "id": "add",
+    "label": "Add new",
+    "pre": "add a new element / state at this location, matching surrounding markup & styles.",
+    "tip": "Add a new element / state here",
+  },
+  "align": {
+    "group": "Change type",
+    "id": "align",
+    "label": "Align / position",
+    "pre": "fix alignment / position of the element relative to its container or siblings.",
+    "tip": "Re-align position relative to container or siblings",
+  },
+  "anim": {
+    "group": "Change type",
+    "id": "anim",
+    "label": "Animation",
+    "pre": "adjust animation / transition timing or trigger on the element.",
+    "tip": "Adjust animation / transition",
+  },
+  "ask": {
+    "group": "Intent",
+    "id": "ask",
+    "label": "Unclear → ask",
+    "pre": "if intent stays ambiguous after all evidence, do NOT edit — describe what you see and ask one specific question.",
+    "tip": "Intent unclear — ask before editing",
+  },
+  "color": {
+    "group": "Change type",
+    "id": "color",
+    "label": "Recolor",
+    "pre": "change color (text / background / border). Reuse an existing color token/variable if one matches — no random new hex.",
+    "tip": "Change text / background / border color (prefer existing tokens)",
+  },
+  "copy": {
+    "group": "Change type",
+    "id": "copy",
+    "label": "Edit text",
+    "pre": "edit the wording / copy of the element; keep markup and styles intact.",
+    "tip": "Edit wording, keep markup and styles intact",
+  },
+  "hide": {
+    "group": "Change type",
+    "id": "hide",
+    "label": "Hide / delete",
+    "pre": "hide or remove this element and clean up now-empty wrappers; confirm nothing else depends on it.",
+    "tip": "Hide or remove this element",
+  },
+  "layout": {
+    "group": "Change type",
+    "id": "layout",
+    "label": "Layout",
+    "pre": "adjust the element's layout (flex / grid / order / wrap) within its own subtree only.",
+    "tip": "Adjust layout (flex / grid / order) within its subtree",
+  },
+  "match": {
+    "group": "Intent",
+    "id": "match",
+    "label": "Match siblings",
+    "pre": "make the element visually consistent with its sibling / peer elements; inspect the siblings in the DOM snapshot first.",
+    "tip": "Make it visually consistent with sibling elements",
+  },
+  "move": {
+    "group": "Change type",
+    "id": "move",
+    "label": "Move",
+    "pre": "relocate the element to a different position or parent (e.g., into the header) — move the node and keep its styles; verify layout of both source and destination.",
+    "tip": "Move the element to a different position or container",
+  },
+  "polish": {
+    "group": "Intent",
+    "id": "polish",
+    "label": "Cleaner",
+    "pre": "subjective polish — apply a tasteful, minimal improvement (hierarchy / spacing / alignment) within this subtree only. No redesign, no scope creep.",
+    "tip": "Light polish for clarity and aesthetics, no redesign",
+  },
+  "radius": {
+    "group": "Change type",
+    "id": "radius",
+    "label": "Round corners",
+    "pre": "adjust border-radius on the element.",
+    "tip": "Adjust border-radius",
+  },
+  "reproduce": {
+    "group": "Intent",
+    "id": "reproduce",
+    "label": "Reproduce from image",
+    "pre": "a reference image is attached — reproduce THAT look (layout / spacing / colors / text) on the element. The image is the TARGET state, not the current one.",
+    "tip": "Attached image is the target — reproduce it exactly",
+  },
+  "responsive": {
+    "group": "Change type",
+    "id": "responsive",
+    "label": "Responsive",
+    "pre": "fix responsive / mobile behavior for this element; verify at small widths.",
+    "tip": "Fix display on mobile / small screens",
+  },
+  "scroll": {
+    "group": "Change type",
+    "id": "scroll",
+    "label": "Scroll / bottom",
+    "pre": "fix scroll behavior (auto-scroll to bottom on new content, or a jump-to-bottom control); keep the view pinned when the user is near the bottom.",
+    "tip": "Scroll behavior: auto-scroll, jump-to-bottom",
+  },
+  "shadow": {
+    "group": "Change type",
+    "id": "shadow",
+    "label": "Shadow",
+    "pre": "adjust box-shadow / elevation on the element.",
+    "tip": "Adjust box-shadow / elevation",
+  },
+  "size-down": {
+    "group": "Change type",
+    "id": "size-down",
+    "label": "Smaller",
+    "pre": "reduce the pinned element's size (font-size / width / height / padding as fits) — keep proportions and readability.",
+    "tip": "Shrink the element (keep it proportional and readable)",
+  },
+  "size-up": {
+    "group": "Change type",
+    "id": "size-up",
+    "label": "Bigger",
+    "pre": "increase the pinned element's size proportionally; don't overflow its container.",
+    "tip": "Enlarge the element without overflowing its container",
+  },
+  "spacing": {
+    "group": "Change type",
+    "id": "spacing",
+    "label": "Spacing",
+    "pre": "adjust only spacing (margin / padding / gap) around the element, using the existing spacing scale.",
+    "tip": "Adjust margin / padding / gap around it",
+  },
+  "state": {
+    "group": "Change type",
+    "id": "state",
+    "label": "Hover / active",
+    "pre": "fix an interaction state (hover / active / focus / disabled) styling for the element.",
+    "tip": "Fix hover / active / disabled state styling",
+  },
+  "type": {
+    "group": "Change type",
+    "id": "type",
+    "label": "Font / text",
+    "pre": "adjust typography (font-family / size / weight / line-height) on the element only.",
+    "tip": "Adjust font, size, or weight",
+  },
+}
+`;
+
+exports[`prompt golden output with a negative memory buildPrompt — renders past rejected approaches 1`] = `
+[
+  {
+    "feedback": "giỏ hàng cho lên trên header, cạnh x",
+    "kind": "rejected_fix",
+    "type": "structural",
+  },
+  {
+    "feedback": "giỏ hàng cho lên trên header cạnh nút đóng",
+    "kind": "ux_mistake",
+    "reason": "reviewer wanted the bag in the tray,
+not the header",
+    "type": "structural",
+  },
+  {
+    "feedback": "giỏ hàng cho lên trên header ngay cạnh x",
+    "kind": "rejected_fix",
+    "reason": "moving the DOM node broke the badge",
+    "type": "visual-css",
+  },
+]
+`;
+
+exports[`prompt golden output with a negative memory buildPrompt — renders past rejected approaches 2`] = `
+"# Apply 1 design feedback item — project \`demo-shop\`
+
+Team feedback pinned on a live prototype. Image & DOM-snapshot links are public URLs. Apply changes to the prototype source HTML/CSS/JS.
+
+## Prompt quality: 36/100 (NEEDS WORK)
+\`\`\`
+Intent      █████░░░░░  46
+On target   ████░░░░░░  36
+Context     █░░░░░░░░░  10  ◄ weakest
+Safe scope  █████░░░░░  54
+Actionable  ███░░░░░░░  33
+\`\`\`
+→ Weakest: Context (10). Pin has no image — attach a screenshot of what to fix.
+_⚠ 1/1 pin scored via auto-suggested tags (reviewer hasn't tagged) — score may be optimistic._
+
+## Prototype source (start here — do not hunt)
+Single source file: https://cdn.test/html/demo.html
+- Reading: call \`get_source("demo-shop")\` → full HTML in one call (use this when input window allows). For >200KB files or tight context, slice with \`read_source_range("demo-shop", offset, length)\` — returns {chunk, total_size, has_more}.
+- Publishing — pick the right tool by file size / change scope:
+    • **Targeted edits (RECOMMENDED)**: \`patch_source("demo-shop", [{find, replace, count?}])\` — server-side find/replace, tiny payload. Works for any file size and any model. Each \`find\` must match exactly \`count\` times (default 1); include surrounding context to make it unique. Server rejects atomically on mismatch.
+    • Small files (<50KB) full replace: \`update_source("demo-shop", html)\` — pass full HTML. SERVER REJECTS ≥50KB unless force:true.
+    • Mass rewrite of a ≥50KB file: chunked publish — \`publish_chunked(action="start")\` → repeatedly \`publish_chunked(action="append", session_id, chunk)\` (≤32KB each) → \`publish_chunked(action="commit", session_id)\`. Use only when patch_source isn't practical.
+    • Undo a bad publish: \`revert_source("demo-shop")\` lists backups; pass \`backup_name\` to restore.
+- Manual: download the URL above, edit, re-host. Don't search a repo — the source lives only at that URL.
+
+## Batch focus (auto-detected)
+Auto-classified: 1 structural. Visual → edit CSS directly; behavior/structural → change logic/structure, don't CSS-fix.
+
+## How to interpret this feedback
+- Feedback quality varies — some items are terse or visual-only. When the text is thin, treat the **screenshot, DOM snapshot, element HTML and anchors** as the source of truth for the intent.
+- Resolve vague words ("này / đó / cạnh / to quá / sửa lại") against the **pinned element + its screenshot** — never guess globally.
+- Multiple comments on one item → synthesize into a **single coherent change**; newer comments refine/override older; if they truly conflict, apply the latest and note the conflict.
+- If intent is still unclear after using all evidence, make the **smallest reasonable change** and state your assumption in one line. Do NOT expand scope to "improve" things not asked.
+- **Interpret before you patch:** for EVERY pin, first state one line — \`Understood: <the concrete change you will make>\` — then edit, and pass that same line into \`mark_applied(…, interpretation)\` so the reviewer sees what you understood.
+- **Ask instead of guessing when it's genuinely unclear:** if you cannot commit to a confident interpretation from the feedback + evidence + anchor (or a pin is flagged **below the clarity bar** below), call \`ask_clarification(project, pin_id, question)\` for that pin INSTEAD of inventing a change — it parks the pin as NEEDS_INFO and auto-re-queues once the reviewer replies. Don't ask when the intent is plain; don't guess when it isn't.
+- Prefer shipping a concrete edit over asking — unless it touches shared code or could break another flow, then pause and ask.
+
+## Strict scope
+Edit only each pin's element subtree + CSS/JS targeting it. Grep id/class before touching shared code. Don't refactor unrelated code. If a change needs shared state/handlers → pause & ask. Ship fewer than break a flow.
+
+## Actions — let the user pick before editing
+
+**When there are ≥2 items, present the list below as a multi-select option list (like Claude Code's chooser), default all selected.** Apply only the chosen items, one at a time, then ask before publishing.
+
+**A chooser needs ≥2 distinct options.** If you've narrowed to a SINGLE choice/confirmation (or there is only 1 item), DO NOT open a 1-option chooser — that errors with "invalid tool parameters". Ask a plain yes/no question (or just state your assumption and proceed) instead.
+
+**When done:** after \`update_source\`, CALL \`mark_applied(project, [{pin_id, summary}])\` with a one-line summary per fixed item → the dashboard flips them to "applied" and stores it for review. Don't skip this step.
+
+1. [structural] Linh: giỏ hàng cho lên trên header, cạnh x _(terse — lean on evidence)_  \`pin-memory\`
+
+---
+
+## Feedback items
+
+### Pin 1 — \`pin-memory\`
+
+**Author:** Linh · 2026-06-14 09:00:00
+
+**Feedback:**
+> giỏ hàng cho lên trên header, cạnh x
+
+**Signal:** clarity=terse · evidence: none (text only)
+
+**Interpret-or-ask (clarity 36/100 — below the 50 bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("demo-shop", "pin-memory", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.
+
+**Feedback type:** \`reorder\` — → **Reorder / relocate** — adjust DOM/layout; verify both source and destination.
+
+**Route:** structural _(LOW confidence — see below)_ — → structural (move / relocate / layout) — change DOM position/structure; verify layout of BOTH source and destination, not just CSS.
+  ↳ ⚠ Route uncertain: tag conflict: structural 1 vs other classes 2. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.
+
+**No similar past fix found** — first attempt for this kind of feedback in our memory. Make the **smallest reasonable change**, state your assumption in one line, and pause if the intent isn't plain from the evidence.
+
+**⚠ Past similar feedback tripped us — verify intent before applying:**
+  - past fix approach was rejected: "giỏ hàng cho lên trên header, cạnh x" — 
+  - past request was a UX mis-flag: "giỏ hàng cho lên trên header cạnh nút đóng" — reviewer wanted the bag in the tray, not the header
+  → If this new pin resembles those, ask the reviewer to confirm intent (especially target element + scope) BEFORE implementing. Don't assume.
+
+**Where:**
+- Selector: \`div.bar > button.bag\`
+
+**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→\`<header>\`, "to quá"→reduce the pinned element's size). State your interpretation in one line, then apply. Don't over-interpret into unrelated changes.
+
+_(No DOM snapshot — static section; rely on element HTML + screenshot.)_
+
+**Already applied (1) — context, don't redo:**
+  ✓ v5: Moved bag button into the header
+  ⚠ **Drift check:** if \`get_source\` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.
+
+_(1 older comment(s) — pre-apply context, excluded.)_
+
+**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.
+
+---
+
+## Finish checklist (do these, don't skip)
+1. **Publish:** \`update_source("demo-shop", html)\` for small files, or \`patch_source("demo-shop", [{find,replace}])\` for files ≥50KB (recommended — avoids output-token truncation). Pushes edits to the live URL.
+2. **Close the loop — for EACH pin you fixed:** call \`mark_applied("demo-shop", [{pin_id, summary}])\` with a one-line summary. One call can batch multiple pin_ids; skip any pin you couldn't fix and say why instead.
+3. **If you can render** (Playwright/MCP screenshot): capture the changed element before/after the fix. Disagreement vs the pin's screenshot → flag, don't hide.
+4. **If you skipped or asked instead of fixing:** say which pin_id and why, so the reviewer can decide.
+"
+`;

@@ -3,22 +3,22 @@
 // Verified. Disable type-aware ESLint for this ported file only (TS already disabled via @ts-nocheck).
 import { FIX_MEMORY, NEG_MEMORY } from './fix-memory';
 
-export const isAIUpdate = (r) => {
+const isAIUpdate = (r) => {
   if (!r || r.type !== 'update') return false;
   const a = (r.author || '').toLowerCase();
   return /\bai\b|agent|claude|gpt|opus|sonnet|haiku|bot/.test(a) || a === '';
 };
-export const lastUpdateTs = (p) => {
+const lastUpdateTs = (p) => {
   const u = (p.thread || []).filter(isAIUpdate);
   return u.length ? u[u.length - 1].ts || '' : '';
 };
 
-export const tslice = (s, max) => {
+const tslice = (s, max) => {
   const str = s || '';
   return str.length > max ? str.slice(0, max) + ` …[+${str.length - max} more chars]` : str;
 };
 
-export const VAGUE_WORDS = [
+const VAGUE_WORDS = [
   'cạnh',
   'lên trên',
   'xuống dưới',
@@ -55,12 +55,7 @@ export function pinClarity(p) {
   return 'clear';
 }
 
-// Clarity gate for the interpret-or-ask contract. Scale = the 0-100 `clarity` axis from scorePrompt()
-// (base: 'clear'≈74, 'terse'≈36, 'visual'≈20; tags lift it, conflicts/overload push it down). 50 sits
-// between the concrete and the vague buckets: pins with concrete values/tags clear it, while terse /
-// visual-only / conflicting pins fall below and should ask_clarification rather than guess. A pin below
-// this bar is flagged per-pin in the prompt; the agent still asks only when it truly can't interpret.
-export const CLARITY_ASK_THRESHOLD = 50;
+const CLARITY_ASK_THRESHOLD = 50;
 
 const _NOISE = [
   /^a+$/i,
@@ -96,7 +91,7 @@ const _BEHAVIOR = [
   /click|bấm|toggle|hover|scroll|modal|dropdown|search|browse|filter|khi |nếu|flow|nav|menu|chọn/i,
 ];
 
-export function classifyFeedback(p) {
+function classifyFeedback(p) {
   const t = (p.text || '').trim();
   const low = t.toLowerCase();
   const mk = (bucket, action, reason) => ({ bucket, action, reason, isNoise: bucket === 'noise' });
@@ -261,25 +256,16 @@ export const TAG_GROUPS = [
     ],
   },
 ];
-export const TAG_BY_ID = {};
+export const TAG_BY_ID: Partial<
+  Record<string, { id: string; label: string; tip: string; pre: string; group: string }>
+> = {};
 TAG_GROUPS.forEach((g) =>
   g.tags.forEach((t) => {
     TAG_BY_ID[t.id] = { ...t, group: g.group };
   }),
 );
 
-export const KIND_LABEL = {
-  icon: 'icon',
-  button: 'button',
-  link: 'link',
-  image: 'image',
-  input: 'input field',
-  text: 'text',
-  list: 'list',
-  container: 'block',
-  other: 'element',
-};
-export const TAGS_BY_KIND = {
+const TAGS_BY_KIND = {
   button: ['size-down', 'color', 'copy', 'state', 'radius', 'spacing'],
   link: ['color', 'copy', 'state', 'type'],
   image: ['reproduce', 'size-down', 'responsive', 'radius'],
@@ -290,7 +276,7 @@ export const TAGS_BY_KIND = {
   container: ['layout', 'spacing', 'align', 'responsive'],
   other: ['size-down', 'spacing', 'color', 'align', 'polish'],
 };
-export function elemKind(p) {
+function elemKind(p) {
   const tag = (p.tag || '').toLowerCase();
   const sel = (p.selector || '').toLowerCase();
   const html = (p.outerHTML || '').slice(0, 120).toLowerCase();
@@ -373,7 +359,7 @@ function textTags(p) {
   return s;
 }
 
-export function suggestTags(p) {
+export function suggestTags(p): string[] {
   const s = textTags(p);
   const add = (...ids) =>
     ids.forEach((i) => {
@@ -385,7 +371,7 @@ export function suggestTags(p) {
   return s.slice(0, 7);
 }
 
-export const TAG_TYPE = {
+const TAG_TYPE = {
   color: 'visual-css',
   'size-up': 'visual-css',
   'size-down': 'visual-css',
@@ -448,86 +434,21 @@ export function routeTypeConfidence(p) {
   return { type: winner, confidence: 'medium', reason: `${winnerVotes} tag votes ${winner}` };
 }
 
-const _hex2rgb = (h) => {
-  h = (h || '').replace('#', '');
-  if (h.length === 3)
-    h = h
-      .split('')
-      .map((c) => c + c)
-      .join('');
-  const n = parseInt(h, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-};
-const _lum = ([r, g, b]) => {
-  const a = [r, g, b].map((v) => {
-    v /= 255;
-    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
-};
-const _contrast = (fg, bg) => {
-  const a = _lum(fg),
-    b = _lum(bg);
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-};
-export function verifyTask(t) {
-  const css = t.css || '';
-  switch (t.tag) {
-    case 'color': {
-      const fg = (css.match(/(?:^|[^-])color:\s*(#[0-9a-f]{3,6})/i) || [])[1];
-      const bg = (css.match(/background(?:-color)?:\s*(#[0-9a-f]{3,6})/i) || [])[1];
-      if (fg && bg) {
-        const c = _contrast(_hex2rgb(fg), _hex2rgb(bg));
-        return { crit: 'contrast ≥ 4.5', metric: c.toFixed(2) + ':1', pass: c >= 4.5 };
-      }
-      return { crit: 'contrast ≥ 4.5', metric: 'needs render', pass: null };
-    }
-    case 'spacing': {
-      const g = (css.match(/(?:gap|padding|margin)[a-z-]*:\s*(\d+)px/i) || [])[1];
-      return { crit: 'gap ≥ 8px', metric: (g ?? '?') + 'px', pass: g != null && +g >= 8 };
-    }
-    case 'state': {
-      const has = /border|background|box-shadow/i.test(css);
-      return {
-        crit: 'separated from background',
-        metric: has ? 'has border/background/shadow' : 'no',
-        pass: has,
-      };
-    }
-    case 'radius': {
-      const r = (css.match(/border-radius:\s*(\d+)px/i) || [])[1];
-      return { crit: 'border-radius set', metric: (r ?? '?') + 'px', pass: r != null };
-    }
-    case 'hide': {
-      const h = /display:\s*none|visibility:\s*hidden|opacity:\s*0\b/i.test(css);
-      return { crit: 'element hidden', metric: h ? 'hidden' : 'no', pass: h };
-    }
-    case 'align': {
-      const a = /text-align|justify-content|align-items|margin[a-z-]*:\s*auto/i.test(css);
-      return { crit: 'alignment set', metric: a ? 'has alignment' : 'no', pass: a };
-    }
-    case 'size-up':
-    case 'size-down': {
-      const s = /font-size|width|height|padding|transform:\s*scale/i.test(css);
-      return { crit: 'size set', metric: s ? 'yes' : 'no', pass: s };
-    }
-    default:
-      return { crit: 'has fix', metric: css ? 'css set' : 'empty', pass: css.length > 0 };
-  }
-}
+const tokenize = (s) =>
+  (s || '')
+    .toLowerCase()
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 1);
 
-export function retrieveFixes(text, k = 2, type = null) {
-  const norm = (s) =>
-    (s || '')
-      .toLowerCase()
-      .normalize('NFC')
-      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length > 1);
-  const q = new Set(norm(text));
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export function retrieveFixes(text, k = 2, type: string | null = null) {
+  const q = new Set(tokenize(text));
   if (q.size < 2) return [];
   return FIX_MEMORY.map((m) => {
-    const mt = new Set(norm(m.feedback));
+    const mt = new Set(tokenize(m.feedback));
     let s = 0;
     for (const w of q) if (mt.has(w)) s++;
     if (type && m.type === type) s += 1.5;
@@ -539,19 +460,12 @@ export function retrieveFixes(text, k = 2, type = null) {
     .map((x) => x.m);
 }
 
-export function retrieveNegatives(text, k = 2, type = null) {
+export function retrieveNegatives(text, k = 2, type: string | null = null) {
   if (!NEG_MEMORY || !NEG_MEMORY.length) return [];
-  const norm = (s) =>
-    (s || '')
-      .toLowerCase()
-      .normalize('NFC')
-      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length > 1);
-  const q = new Set(norm(text));
+  const q = new Set(tokenize(text));
   if (q.size < 2) return [];
   return NEG_MEMORY.map((m) => {
-    const mt = new Set(norm(m.feedback));
+    const mt = new Set(tokenize(m.feedback));
     let s = 0;
     for (const w of q) if (mt.has(w)) s++;
     const sameType = type && m.type === type;
@@ -563,7 +477,7 @@ export function retrieveNegatives(text, k = 2, type = null) {
     .map((x) => x.m);
 }
 
-export const SCORE_AXES = [
+const SCORE_AXES = [
   { key: 'clarity', label: 'Intent', tip: 'Output matches what you intend' },
   { key: 'target', label: 'On target', tip: 'AI edits the exact pinned element' },
   { key: 'evidence', label: 'Context', tip: 'AI has enough image / snapshot / HTML to understand' },
@@ -681,25 +595,13 @@ const SCORE_ADVICE = {
   scope: 'Touching a bit wide — drop expansion tags to stay safe.',
   action: 'Not specific enough — add numbers (px, color code) or a change-type tag.',
 };
-export const AXIS_EXPLAIN = {
-  clarity:
-    'Intent = whether AI correctly understands what you want changed.\nHow to improve: pick a "Change type" tag (e.g. Recolor, Smaller), or rewrite the feedback — say clearly what it should look like.',
-  target:
-    "On target = whether AI finds the exact element you pinned.\nHow to improve: attach a screenshot of that spot, or add a comment pointing to the location — so AI doesn't edit the wrong place.",
-  evidence:
-    'Context = whether AI has enough information to understand the current state.\nHow to improve: attach a screenshot of the area to fix, or add a comment with more description.',
-  scope:
-    "Safe scope = whether the change is tight and won't break other parts.\nHow to improve: remove broad tags (Add new / Layout), keep only tags that match the exact task.",
-  action:
-    'Actionable = whether AI has enough detail to code right away.\nHow to improve: add specific values to the feedback (e.g. 12px, #FF0000), or pick a change-type tag.',
-};
 export function scoreHint(s) {
   const weakest = weakestAxis(s);
   if (s[weakest.key] >= 75) return 'Prompt is strong enough to hand to the AI.';
   return `Weakest: ${weakest.label} (${s[weakest.key]}). ${SCORE_ADVICE[weakest.key]}`;
 }
 
-export function asciiScore(pins, pinTags = {}) {
+export function asciiScore(pins, pinTags: Record<string, string[]> = {}): string {
   if (!pins || !pins.length) return '';
   const tagsMap = {};
   let fellBack = 0;
@@ -766,7 +668,7 @@ function fermiAnchors(p) {
 
 const CHURN_THRESHOLD = 2;
 const NOAPPLY_DAYS = 7;
-export function ambiguitySignals(pins) {
+function ambiguitySignals(pins) {
   const churn = {};
   for (const root of pins || []) {
     const sel = root.selector;
@@ -828,7 +730,7 @@ export function locatePin(source, p) {
       n++;
     }
     if (!candidates.length && /\s/.test(t)) {
-      const re = new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'g');
+      const re = new RegExp(escapeRegExp(t).replace(/\s+/g, '\\s+'), 'g');
       let m,
         n2 = 0;
       while (n2 < 5 && (m = re.exec(source))) {
@@ -840,8 +742,7 @@ export function locatePin(source, p) {
   }
   const mid = /#([A-Za-z][\w-]*)/.exec(last);
   if (mid) {
-    const esc = mid[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const i2 = source.search(new RegExp(`id=["']${esc}["']`));
+    const i2 = source.search(new RegExp(`id=["']${escapeRegExp(mid[1])}["']`));
     if (i2 !== -1) candidates.push({ idx: i2, via: 'id' });
   }
   if (candidates.length) {
@@ -853,9 +754,8 @@ export function locatePin(source, p) {
   }
 
   if (classTokens.length) {
-    const esc = (s2) => s2.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(
-      `(?:class|className)\\s*=\\s*["'][^"']*\\b${esc(classTokens[0])}\\b[^"']*["']`,
+      `(?:class|className)\\s*=\\s*["'][^"']*\\b${escapeRegExp(classTokens[0])}\\b[^"']*["']`,
       'gi',
     );
     const hits = [];
@@ -884,7 +784,7 @@ export function locatePin(source, p) {
         for (const a2 of ancSegs)
           for (const c of a2.toks) {
             if (!w.includes(c)) continue;
-            n += a2.tag && new RegExp(`<${esc(a2.tag)}\\b[^>]*${esc(c)}`).test(w) ? 2 : 1;
+            n += a2.tag && new RegExp(`<${escapeRegExp(a2.tag)}\\b[^>]*${escapeRegExp(c)}`).test(w) ? 2 : 1;
           }
         return n;
       };
@@ -904,16 +804,7 @@ export function locatePin(source, p) {
   return null;
 }
 
-export function buildPrompt(
-  project,
-  pins,
-  selPins,
-  selCmts,
-  appUrl = '',
-  pinTags = {},
-  locMap = null,
-  mode = 'interactive',
-) {
+function selectPromptPins(pins, selPins, selCmts) {
   const pinOfCmt = {};
   pins.forEach((p) =>
     (p.thread || []).forEach((r) => {
@@ -924,9 +815,10 @@ export function buildPrompt(
   selCmts.forEach((c) => {
     if (pinOfCmt[c]) ids.add(pinOfCmt[c]);
   });
-  const list = pins.filter((p) => ids.has(p.pin_id));
-  if (!list.length) return null;
-  const _sig = ambiguitySignals(pins);
+  return pins.filter((p) => ids.has(p.pin_id));
+}
+
+function headerLines(project, list, pinTags) {
   const out = [];
   out.push(
     `# Apply ${list.length} design feedback item${list.length > 1 ? 's' : ''} — project \`${project.slug}\``,
@@ -937,9 +829,13 @@ export function buildPrompt(
     '',
   );
 
-  const _sc = asciiScore(list, pinTags);
-  if (_sc) out.push(_sc, '');
+  const scorecard = asciiScore(list, pinTags);
+  if (scorecard) out.push(scorecard, '');
+  return out;
+}
 
+function sourceGuideLines(project, locMap) {
+  const out = [];
   if (project.prototype_url) {
     out.push('## Prototype source (start here — do not hunt)');
     out.push(`Single source file: ${project.prototype_url}`);
@@ -970,23 +866,31 @@ export function buildPrompt(
       );
     }
   }
+  return out;
+}
 
-  const _tc = {};
+function batchFocusLines(list) {
+  const out = [];
+  const routeCounts = {};
   list.forEach((p) => {
     const t = routeType(p);
-    _tc[t] = (_tc[t] || 0) + 1;
+    routeCounts[t] = (routeCounts[t] || 0) + 1;
   });
-  const _focus = Object.entries(_tc)
+  const focusSummary = Object.entries(routeCounts)
     .sort((a, b) => b[1] - a[1])
     .map(([t, n]) => `${n} ${t}`)
     .join(' · ');
-  if (_focus)
+  if (focusSummary)
     out.push(
       '## Batch focus (auto-detected)',
-      `Auto-classified: ${_focus}. Visual → edit CSS directly; behavior/structural → change logic/structure, don't CSS-fix.`,
+      `Auto-classified: ${focusSummary}. Visual → edit CSS directly; behavior/structural → change logic/structure, don't CSS-fix.`,
       '',
     );
+  return out;
+}
 
+function interpretationLines() {
+  const out = [];
   out.push('## How to interpret this feedback');
   out.push(
     '- Feedback quality varies — some items are terse or visual-only. When the text is thin, treat the **screenshot, DOM snapshot, element HTML and anchors** as the source of truth for the intent.',
@@ -1016,7 +920,11 @@ export function buildPrompt(
     "Edit only each pin's element subtree + CSS/JS targeting it. Grep id/class before touching shared code. Don't refactor unrelated code. If a change needs shared state/handlers → pause & ask. Ship fewer than break a flow.",
     '',
   );
+  return out;
+}
 
+function modeLines(mode) {
+  const out = [];
   if (mode === 'auto') {
     out.push('## ⚡ AUTONOMOUS APPLY MODE — no human is watching this chat', '');
     out.push(
@@ -1050,6 +958,11 @@ export function buildPrompt(
       '',
     );
   }
+  return out;
+}
+
+function pinIndexLines(list) {
+  const out = [];
   list.forEach((p, i) => {
     const c = pinClarity(p);
     const tag = c === 'visual' ? ' _(visual-only)_' : c === 'terse' ? ' _(terse — lean on evidence)_' : '';
@@ -1058,309 +971,386 @@ export function buildPrompt(
     );
   });
   out.push('', '---', '', '## Feedback items', '');
+  return out;
+}
 
-  list.forEach((p, i) => {
-    const c = pinClarity(p);
-    out.push(`### Pin ${i + 1} — \`${p.pin_id}\``, '');
-    const hasEvidence = !!(
-      (p.text || '').trim() ||
-      p.img_url ||
-      p.snapshot_url ||
-      p.outerHTML ||
-      (p.anchors || {}).textSignature
-    );
-    if (!hasEvidence) {
-      out.push(
-        '**⚠ NO ACTIONABLE EVIDENCE on this pin** — no text, screenshot, DOM snapshot, element HTML, or anchor signature. **Do NOT invent a change.** Ask the reviewer what they meant (`mark_applied` only after they reply), or skip this pin and leave it open.',
-        '',
-      );
-    }
-    out.push(`**Author:** ${p.author || 'anon'} · ${(p.ts || '').slice(0, 19).replace('T', ' ')}`, '');
-    out.push('**Feedback:**', `> ${p.text || '(image-only — intent is in the screenshot/snapshot)'}`, '');
+const CLS_GUIDE = {
+  noise:
+    '🚫 **Possible noise/test** (not real feedback). Do NOT edit — skip, or ask the reviewer to confirm first.',
+  build:
+    '📋 **Requesting new components / features** — do NOT tweak stray CSS; identify exactly what to build + which data, and stay within that scope.',
+  aesthetic:
+    '❓ **Aesthetic / subjective** — no numeric scale to estimate; ask the reviewer or request a reference image; do not invent "looks better".',
+  bug: '🐞 **Bug / broken** — use screenshot/snapshot to find the cause; fix the real issue, do not just adjust styles.',
+  quantitative:
+    "✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).",
+  variant:
+    '→ **Switch to standard variant / style** — prefer existing design-system tokens/variables; do not invent values.',
+  reorder: '→ **Reorder / relocate** — adjust DOM/layout; verify both source and destination.',
+  unknown: '❓ Type unclear — describe what you see and ask one question before editing.',
+};
 
-    const ev = [];
-    if (p.img_url) ev.push('screenshot');
-    if (p.snapshot_url) ev.push('DOM snapshot');
-    if (p.outerHTML) ev.push('element HTML');
-    if ((p.anchors || {}).textSignature) ev.push('anchor text');
-    out.push(`**Signal:** clarity=${c} · evidence: ${ev.length ? ev.join(', ') : 'none (text only)'}`, '');
+const ROUTE_GUIDE = {
+  'visual-css': '→ visual change — a direct CSS edit on the element is fine.',
+  'behavior-logic':
+    '⚠️ behavior/interaction (scroll / animation / state / auto-focus) — do NOT "fix" with static CSS alone; change the logic/handler or propose the interaction. If unsure, ask.',
+  structural:
+    '→ structural (move / relocate / layout) — change DOM position/structure; verify layout of BOTH source and destination, not just CSS.',
+  'feature-idea':
+    '⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.',
+};
 
-    // Interpret-before-patch contract, gated per pin on the 0-100 clarity axis (see CLARITY_ASK_THRESHOLD).
-    // Evidence-aware: only pins BELOW the bar with NO answerable evidence (no screenshot/snapshot, no anchored
-    // element text) get the strong ask nudge. A low-clarity pin that HAS a screenshot or a concrete anchor IS
-    // answerable from that — tell the agent to infer from it and ask only if still ambiguous (a visual-only pin
-    // with a screenshot scores ~20 but is perfectly answerable; nudging it to ask_clarification = question-spam).
-    const _clScore = (scorePrompt([p], { [p.pin_id]: pinTags[p.pin_id] || [] }) || {}).clarity ?? 0;
-    const _answerable = !!(p.img_url || p.snapshot_url || (p.anchors || {}).textSignature);
-    if (_clScore < CLARITY_ASK_THRESHOLD && !_answerable) {
-      out.push(
-        `**Interpret-or-ask (clarity ${_clScore}/100 — below the ${CLARITY_ASK_THRESHOLD} bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("${project.slug}", "${p.pin_id}", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.`,
-        '',
-      );
-    } else if (_clScore < CLARITY_ASK_THRESHOLD) {
-      out.push(
-        `**Interpret first (clarity ${_clScore}/100 — low text, but you HAVE a screenshot/anchored element):** use the screenshot + pinned element to infer intent and state a one-line \`Understood: …\` before editing. Call \`ask_clarification("${project.slug}", "${p.pin_id}", …)\` ONLY if it is still ambiguous after using that evidence — don't ask when the pinned element makes the intent clear.`,
-        '',
-      );
-    } else {
-      out.push(
-        `**Interpret first (clarity ${_clScore}/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).`,
-        '',
-      );
-    }
-
-    const cls = classifyFeedback(p);
-    const CLS_GUIDE = {
-      noise:
-        '🚫 **Possible noise/test** (not real feedback). Do NOT edit — skip, or ask the reviewer to confirm first.',
-      build:
-        '📋 **Requesting new components / features** — do NOT tweak stray CSS; identify exactly what to build + which data, and stay within that scope.',
-      aesthetic:
-        '❓ **Aesthetic / subjective** — no numeric scale to estimate; ask the reviewer or request a reference image; do not invent "looks better".',
-      bug: '🐞 **Bug / broken** — use screenshot/snapshot to find the cause; fix the real issue, do not just adjust styles.',
-      quantitative:
-        "✅ **Quantifiable** — read the element's current value (get_source/snapshot) then estimate the target value + range (Fermi).",
-      variant:
-        '→ **Switch to standard variant / style** — prefer existing design-system tokens/variables; do not invent values.',
-      reorder: '→ **Reorder / relocate** — adjust DOM/layout; verify both source and destination.',
-      unknown: '❓ Type unclear — describe what you see and ask one question before editing.',
-    };
-    if (CLS_GUIDE[cls.bucket])
-      out.push(`**Feedback type:** \`${cls.bucket}\` — ${CLS_GUIDE[cls.bucket]}`, '');
-
-    const churnN = _sig.churn[p.selector] || 0;
-    const noApply =
-      (!p.type || p.type === 'feedback') && !(p.thread || []).some((ch) => ch.type === 'update');
-    const ageD = pinAgeDays(p);
-    if (churnN >= CHURN_THRESHOLD) {
-      out.push(
-        `**⚠ Ambiguity signal (churn):** selector \`${p.selector}\` was edited **${churnN} times** — AI often slips here → original feedback is ambiguous. Enable Fermi-mode + confirm before applying, even if the feedback is brief.`,
-        '',
-      );
-    }
-    if (noApply && ageD > NOAPPLY_DAYS) {
-      out.push(
-        `**⚠ Long-unresolved:** this feedback has been open for ~${Math.round(ageD)} days without a single apply — previous attempt (if any) was not convincing. Try a **different angle** or ask one question; do not repeat the same old fix.`,
-        '',
-      );
-    }
-
-    if ((cls.bucket === 'quantitative' && (c === 'terse' || c === 'visual')) || churnN >= CHURN_THRESHOLD) {
-      const anchors = fermiAnchors(p);
-      const anchorLine = anchors.length
-        ? `Observable anchors: ${anchors.join(' · ')}.`
-        : 'No anchors found in HTML/rect — read the current value via `get_source`/snapshot BEFORE estimating.';
-      out.push('**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**');
-      out.push(`  - ${anchorLine}`);
-      out.push(
-        '  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".',
-      );
-      out.push(
-        '  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.',
-        '',
-      );
-    }
-
-    const rtype = routeType(p);
-    const GUARD = {
-      'visual-css': '→ visual change — a direct CSS edit on the element is fine.',
-      'behavior-logic':
-        '⚠️ behavior/interaction (scroll / animation / state / auto-focus) — do NOT "fix" with static CSS alone; change the logic/handler or propose the interaction. If unsure, ask.',
-      structural:
-        '→ structural (move / relocate / layout) — change DOM position/structure; verify layout of BOTH source and destination, not just CSS.',
-      'feature-idea':
-        '⚠️ feature idea — scope unclear; describe what you infer and ask ONE question. Do not build speculatively.',
-    };
-    const rconf = routeTypeConfidence(p);
-    const confTag =
-      rconf.confidence === 'low' ? ' _(LOW confidence — see below)_' : rconf.confidence === 'high' ? '' : '';
-    out.push(`**Route:** ${rtype}${confTag} — ${GUARD[rtype]}`);
-    if (rconf.confidence === 'low') {
-      out.push(
-        `  ↳ ⚠ Route uncertain: ${rconf.reason}. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.`,
-      );
-    }
-    out.push('');
-
-    const sim = retrieveFixes(p.text, 2, rtype);
-    if (sim.length) {
-      out.push("**Similar past fixes (reference — same team, don't copy blindly):**");
-      sim.forEach((m) =>
-        out.push(
-          `  - "${tslice(m.feedback.replace(/\n/g, ' '), 60)}" → \`${tslice(m.fix, 120)}\`${m.reason ? ` ⚠ first attempt was wrong: ${tslice(m.reason, 70)}` : ''}`,
-        ),
-      );
-      out.push('');
-    } else if ((p.text || '').trim().length >= 8) {
-      out.push(
-        "**No similar past fix found** — first attempt for this kind of feedback in our memory. Make the **smallest reasonable change**, state your assumption in one line, and pause if the intent isn't plain from the evidence.",
-        '',
-      );
-    }
-
-    const negs = retrieveNegatives(p.text, 2, rtype);
-    if (negs.length) {
-      out.push('**⚠ Past similar feedback tripped us — verify intent before applying:**');
-      negs.forEach((n) => {
-        const lbl =
-          n.kind === 'ux_mistake' ? 'past request was a UX mis-flag' : 'past fix approach was rejected';
-        out.push(
-          `  - ${lbl}: "${tslice((n.feedback || '').replace(/\n/g, ' '), 70)}" — ${tslice((n.reason || '').replace(/\n/g, ' '), 90)}`,
-        );
-      });
-      out.push(
-        "  → If this new pin resembles those, ask the reviewer to confirm intent (especially target element + scope) BEFORE implementing. Don't assume.",
-        '',
-      );
-    }
-
-    const tags = [...(pinTags[p.pin_id] || [])];
-    if (tags.length) {
-      out.push(`**Reviewer intent tags (tap-selected to disambiguate this item — treat as authoritative):**`);
-      tags.forEach((t) => {
-        const tg = TAG_BY_ID[t];
-        out.push(`  - **${tg ? tg.label : t}** — ${tg ? tg.pre : t}`);
-      });
-      out.push('');
-    }
-
-    out.push('**Where:**', `- Selector: \`${p.selector || p.tag || '?'}\``);
-    const a = p.anchors || {};
-    if (a.id) out.push(`- ID: \`${a.id}\``);
-    if (a.ariaLabel) out.push(`- aria-label: \`${a.ariaLabel}\``);
-    if (a.textSignature) out.push(`- Visible text: "${a.textSignature.slice(0, 120)}"`);
-    if (p.rect) out.push(`- Rect: x=${p.rect.x} y=${p.rect.y} w=${p.rect.w} h=${p.rect.h}`);
-    out.push('');
-
-    const lm = p.landmarks || {};
-    if ((lm.ancestors || []).length || (lm.siblings || []).length) {
-      out.push('**Nearby context:**');
-      if ((lm.ancestors || []).length)
-        out.push('- Ancestors: ' + lm.ancestors.map((x) => `\`${x.selector || x.tag}\``).join(' → '));
-      if ((lm.siblings || []).length)
-        out.push(
-          '- Siblings: ' +
-            lm.siblings
-              .map((s) => `\`${s.tag}${s.id ? '#' + s.id : ''}\`${s.textHint ? ' "' + s.textHint + '"' : ''}`)
-              .join(', '),
-        );
-      out.push('');
-    }
-
-    if (c === 'visual') {
-      out.push(
-        '**⚠️ Visual-only — no usable text.** The intended change lives in the screenshot / DOM snapshot. Open them, describe in one line the change you infer, then apply. If nothing is clearly actionable, skip and ask.',
-        '',
-      );
-    } else if (c === 'terse') {
-      out.push(
-        '**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→`<header>`, "to quá"→reduce the pinned element\'s size). State your interpretation in one line, then apply. Don\'t over-interpret into unrelated changes.',
-        '',
-      );
-    }
-
-    if (p.outerHTML) out.push('**Element HTML:**', '```html', tslice(p.outerHTML, 800), '```', '');
-    if (p.img_url) out.push(`**Screenshot:** ${p.img_url}`, '');
-    if (p.snapshot_url)
-      out.push(`**DOM snapshot (open in browser):** ${appUrl}/api/snapshot/${project.slug}/${p.pin_id}`, '');
-    else out.push('_(No DOM snapshot — static section; rely on element HTML + screenshot.)_', '');
-
-    const _loc = locMap && locMap[p.pin_id];
-    if (_loc) {
-      out.push(
-        `**📍 LOCATED SOURCE WINDOW (live source, ~line ${_loc.line} — server-matched this pin's element):**`,
-        '```html',
-        _loc.window,
-        '```',
-      );
-      out.push(
-        '→ Build `patch_source` finds by **copying VERBATIM from this window** — do NOT retype from memory (one wrong char = batch abort). Need more context? `read_source_range` around this line. No need to read the whole file.',
-        '',
-      );
-    } else if (locMap) {
-      out.push(
-        '_(Server could NOT locate this element in the live source — likely rendered dynamically. Use `get_source_outline` → `read_source_range` to find it before editing; verify against the element HTML above.)_',
-        '',
-      );
-    }
-
-    // ask_clarification questions (kind==='question') are agent-authored, so author-based isAIUpdate() would
-    // mislabel them as applied "updates". Split them out: render them as QUESTIONS, not as "already applied".
-    const questions = (p.thread || []).filter((r) => r.kind === 'question');
-    const replies = (p.thread || []).filter((r) => !isAIUpdate(r) && r.kind !== 'question');
-    const updates = (p.thread || []).filter((r) => isAIUpdate(r) && r.kind !== 'question');
-    const lu = lastUpdateTs(p);
-    const isNew = (r) => !!(lu && (r.ts || '') > lu);
-    const include = new Set(selCmts);
-    replies.forEach((r) => {
-      if (isNew(r)) include.add(r.pin_id);
-    });
-    // Pin returning from NEEDS_INFO: force-surface every reply after the last question, so the reviewer's answer
-    // always reaches the agent even when there was no prior applied update to anchor `isNew`.
-    const _lastQts = questions.length ? questions[questions.length - 1].ts || '' : '';
-    if (_lastQts)
-      replies.forEach((r) => {
-        if ((r.ts || '') > _lastQts) include.add(r.pin_id);
-      });
-    const chosen = replies.filter((r) => include.has(r.pin_id));
-    const autoNew = chosen.filter((r) => isNew(r) && !selCmts.has(r.pin_id)).length;
-    const hasNewAfterApply = updates.length > 0 && chosen.some(isNew);
-    if (questions.length) {
-      // Only claim "the reviewer's reply is in the comments below" when a human comment actually landed
-      // AFTER the last question — otherwise the pin is still awaiting the answer and must not be guessed at.
-      const answered = replies.some((r) => (r.ts || '') > _lastQts);
-      out.push(
-        answered
-          ? `**❓ You asked ${questions.length} clarification question${questions.length > 1 ? 's' : ''} earlier (pin was NEEDS_INFO) — the reviewer's reply is in the comments below. Use it to resolve the ORIGINAL feedback; do NOT re-ask the same thing:**`
-          : `**❓ You asked ${questions.length} clarification question${questions.length > 1 ? 's' : ''} earlier (pin was NEEDS_INFO) — the reviewer has NOT replied yet. Do NOT guess an answer or edit this pin; leave it parked until the reply arrives (it re-queues automatically):**`,
-      );
-      questions.forEach((q) =>
-        out.push(`  ❔ ${(q.ts || '').slice(0, 19).replace('T', ' ')}: ${tslice(q.text || '', 200)}`),
-      );
-      out.push('');
-    }
-    if (chosen.length) {
-      const head =
-        autoNew > 0
-          ? `**Designer comments (${chosen.length}, incl. ${autoNew} 🔔 new after last apply — auto-surfaced) — read these before assuming the pin is done:**`
-          : `**Designer comments (${chosen.length} selected) — apply together with the main feedback:**`;
-      out.push(head);
-      chosen.forEach((r) => {
-        out.push(
-          `  ↪ **${r.author || 'anon'}** · ${(r.ts || '').slice(0, 19).replace('T', ' ')}${isNew(r) ? ' 🔔 NEW (after last apply)' : ''}: ${r.text || ''}`,
-        );
-        if (r.img_url) out.push(`     Image (reproduce this look): ${r.img_url}`);
-      });
-      if (chosen.length >= 2)
-        out.push(
-          `  → **Reconcile** these ${chosen.length} comments into one coherent change; newer overrides older; flag any real conflict.`,
-        );
-      out.push('');
-    }
-    if (updates.length) {
-      if (hasNewAfterApply) {
-        out.push(
-          `**⚠️ Applied before (${updates.length}) — but NEW comments above came AFTER the last apply. "Applied" does NOT mean "done" here: read the 🔔 NEW comments as fresh feedback, decide whether to adjust/redo (don't just skip):**`,
-        );
-      } else {
-        out.push(`**Already applied (${updates.length}) — context, don't redo:**`);
-      }
-      updates.forEach((r) => out.push(`  ✓ ${r.version || ''}: ${tslice(r.text || '', 120)}`));
-      out.push(
-        "  ⚠ **Drift check:** if `get_source` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.",
-      );
-      out.push('');
-    }
-    const skipped = replies.length - chosen.length;
-    if (skipped > 0) out.push(`_(${skipped} older comment(s) — pre-apply context, excluded.)_`, '');
+function pinHeadLines(p, i, c) {
+  const out = [];
+  out.push(`### Pin ${i + 1} — \`${p.pin_id}\``, '');
+  const hasEvidence = !!(
+    (p.text || '').trim() ||
+    p.img_url ||
+    p.snapshot_url ||
+    p.outerHTML ||
+    (p.anchors || {}).textSignature
+  );
+  if (!hasEvidence) {
     out.push(
-      '**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.',
-      '',
-      '---',
+      '**⚠ NO ACTIONABLE EVIDENCE on this pin** — no text, screenshot, DOM snapshot, element HTML, or anchor signature. **Do NOT invent a change.** Ask the reviewer what they meant (`mark_applied` only after they reply), or skip this pin and leave it open.',
       '',
     );
-  });
+  }
+  out.push(`**Author:** ${p.author || 'anon'} · ${(p.ts || '').slice(0, 19).replace('T', ' ')}`, '');
+  out.push('**Feedback:**', `> ${p.text || '(image-only — intent is in the screenshot/snapshot)'}`, '');
 
+  const ev = [];
+  if (p.img_url) ev.push('screenshot');
+  if (p.snapshot_url) ev.push('DOM snapshot');
+  if (p.outerHTML) ev.push('element HTML');
+  if ((p.anchors || {}).textSignature) ev.push('anchor text');
+  out.push(`**Signal:** clarity=${c} · evidence: ${ev.length ? ev.join(', ') : 'none (text only)'}`, '');
+  return out;
+}
+
+function clarityNudgeLines(p, project, pinTags) {
+  const out = [];
+  const clarityScore = (scorePrompt([p], { [p.pin_id]: pinTags[p.pin_id] || [] }) || {}).clarity ?? 0;
+  const isAnswerable = !!(p.img_url || p.snapshot_url || (p.anchors || {}).textSignature);
+  if (clarityScore < CLARITY_ASK_THRESHOLD && !isAnswerable) {
+    out.push(
+      `**Interpret-or-ask (clarity ${clarityScore}/100 — below the ${CLARITY_ASK_THRESHOLD} bar, and NO screenshot/anchor to infer from):** you have almost nothing to go on. State a one-line \`Understood: …\` only if you are genuinely confident; otherwise call \`ask_clarification("${project.slug}", "${p.pin_id}", "<one focused question>")\` INSTEAD of guessing — the pin parks as NEEDS_INFO and re-queues when the reviewer replies.`,
+      '',
+    );
+  } else if (clarityScore < CLARITY_ASK_THRESHOLD) {
+    out.push(
+      `**Interpret first (clarity ${clarityScore}/100 — low text, but you HAVE a screenshot/anchored element):** use the screenshot + pinned element to infer intent and state a one-line \`Understood: …\` before editing. Call \`ask_clarification("${project.slug}", "${p.pin_id}", …)\` ONLY if it is still ambiguous after using that evidence — don't ask when the pinned element makes the intent clear.`,
+      '',
+    );
+  } else {
+    out.push(
+      `**Interpret first (clarity ${clarityScore}/100):** state a one-line \`Understood: …\` before editing, then apply it (pass the line via \`mark_applied(interpretation)\`).`,
+      '',
+    );
+  }
+  return out;
+}
+
+function feedbackTypeLines(p) {
+  const out = [];
+  const cls = classifyFeedback(p);
+  if (CLS_GUIDE[cls.bucket]) out.push(`**Feedback type:** \`${cls.bucket}\` — ${CLS_GUIDE[cls.bucket]}`, '');
+  return out;
+}
+
+function ambiguitySignalLines(p, churnN) {
+  const out = [];
+  const noApply = (!p.type || p.type === 'feedback') && !(p.thread || []).some((ch) => ch.type === 'update');
+  const ageD = pinAgeDays(p);
+  if (churnN >= CHURN_THRESHOLD) {
+    out.push(
+      `**⚠ Ambiguity signal (churn):** selector \`${p.selector}\` was edited **${churnN} times** — AI often slips here → original feedback is ambiguous. Enable Fermi-mode + confirm before applying, even if the feedback is brief.`,
+      '',
+    );
+  }
+  if (noApply && ageD > NOAPPLY_DAYS) {
+    out.push(
+      `**⚠ Long-unresolved:** this feedback has been open for ~${Math.round(ageD)} days without a single apply — previous attempt (if any) was not convincing. Try a **different angle** or ask one question; do not repeat the same old fix.`,
+      '',
+    );
+  }
+  return out;
+}
+
+function fermiLines(p, c, churnN) {
+  const out = [];
+  if (
+    (classifyFeedback(p).bucket === 'quantitative' && (c === 'terse' || c === 'visual')) ||
+    churnN >= CHURN_THRESHOLD
+  ) {
+    const anchors = fermiAnchors(p);
+    const anchorLine = anchors.length
+      ? `Observable anchors: ${anchors.join(' · ')}.`
+      : 'No anchors found in HTML/rect — read the current value via `get_source`/snapshot BEFORE estimating.';
+    out.push('**Fermi (quantifiable but vague — estimate with structure, no blind guessing):**');
+    out.push(`  - ${anchorLine}`);
+    out.push(
+      '  - Estimate the **target value** = anchor × factor inferred from feedback. Return: **1 number + range + 1 assumption line + confidence (high/med/low)** — do not use vague "smallest change".',
+    );
+    out.push(
+      '  - Confirm once **in chat** (do NOT write to the pin thread): state the number + assumption, ask "correct? [Yes] [Adjust]" then apply. If the anchor is solid (clear tag + precedent) → apply directly + note the assumption in one line.',
+      '',
+    );
+  }
+  return out;
+}
+
+function routeLines(p) {
+  const out = [];
+  const rtype = routeType(p);
+  const rconf = routeTypeConfidence(p);
+  const confTag = rconf.confidence === 'low' ? ' _(LOW confidence — see below)_' : '';
+  out.push(`**Route:** ${rtype}${confTag} — ${ROUTE_GUIDE[rtype]}`);
+  if (rconf.confidence === 'low') {
+    out.push(
+      `  ↳ ⚠ Route uncertain: ${rconf.reason}. Verify intent against the screenshot/snapshot before fixing — if the wrong axis (CSS vs logic), the fix won't land.`,
+    );
+  }
+  out.push('');
+  return out;
+}
+
+function memoryLines(p) {
+  const out = [];
+  const rtype = routeType(p);
+  const sim = retrieveFixes(p.text, 2, rtype);
+  if (sim.length) {
+    out.push("**Similar past fixes (reference — same team, don't copy blindly):**");
+    sim.forEach((m) =>
+      out.push(
+        `  - "${tslice(m.feedback.replace(/\n/g, ' '), 60)}" → \`${tslice(m.fix, 120)}\`${m.reason ? ` ⚠ first attempt was wrong: ${tslice(m.reason, 70)}` : ''}`,
+      ),
+    );
+    out.push('');
+  } else if ((p.text || '').trim().length >= 8) {
+    out.push(
+      "**No similar past fix found** — first attempt for this kind of feedback in our memory. Make the **smallest reasonable change**, state your assumption in one line, and pause if the intent isn't plain from the evidence.",
+      '',
+    );
+  }
+
+  const negs = retrieveNegatives(p.text, 2, rtype);
+  if (negs.length) {
+    out.push('**⚠ Past similar feedback tripped us — verify intent before applying:**');
+    negs.forEach((n) => {
+      const lbl =
+        n.kind === 'ux_mistake' ? 'past request was a UX mis-flag' : 'past fix approach was rejected';
+      out.push(
+        `  - ${lbl}: "${tslice((n.feedback || '').replace(/\n/g, ' '), 70)}" — ${tslice((n.reason || '').replace(/\n/g, ' '), 90)}`,
+      );
+    });
+    out.push(
+      "  → If this new pin resembles those, ask the reviewer to confirm intent (especially target element + scope) BEFORE implementing. Don't assume.",
+      '',
+    );
+  }
+  return out;
+}
+
+function reviewerTagLines(p, pinTags) {
+  const out = [];
+  const tags = [...(pinTags[p.pin_id] || [])];
+  if (tags.length) {
+    out.push(`**Reviewer intent tags (tap-selected to disambiguate this item — treat as authoritative):**`);
+    tags.forEach((t) => {
+      const tg = TAG_BY_ID[t];
+      out.push(`  - **${tg ? tg.label : t}** — ${tg ? tg.pre : t}`);
+    });
+    out.push('');
+  }
+  return out;
+}
+
+function locationLines(p) {
+  const out = [];
+  out.push('**Where:**', `- Selector: \`${p.selector || p.tag || '?'}\``);
+  const a = p.anchors || {};
+  if (a.id) out.push(`- ID: \`${a.id}\``);
+  if (a.ariaLabel) out.push(`- aria-label: \`${a.ariaLabel}\``);
+  if (a.textSignature) out.push(`- Visible text: "${a.textSignature.slice(0, 120)}"`);
+  if (p.rect) out.push(`- Rect: x=${p.rect.x} y=${p.rect.y} w=${p.rect.w} h=${p.rect.h}`);
+  out.push('');
+
+  const lm = p.landmarks || {};
+  if ((lm.ancestors || []).length || (lm.siblings || []).length) {
+    out.push('**Nearby context:**');
+    if ((lm.ancestors || []).length)
+      out.push('- Ancestors: ' + lm.ancestors.map((x) => `\`${x.selector || x.tag}\``).join(' → '));
+    if ((lm.siblings || []).length)
+      out.push(
+        '- Siblings: ' +
+          lm.siblings
+            .map((s) => `\`${s.tag}${s.id ? '#' + s.id : ''}\`${s.textHint ? ' "' + s.textHint + '"' : ''}`)
+            .join(', '),
+      );
+    out.push('');
+  }
+  return out;
+}
+
+function clarityWarningLines(c) {
+  const out = [];
+  if (c === 'visual') {
+    out.push(
+      '**⚠️ Visual-only — no usable text.** The intended change lives in the screenshot / DOM snapshot. Open them, describe in one line the change you infer, then apply. If nothing is clearly actionable, skip and ask.',
+      '',
+    );
+  } else if (c === 'terse') {
+    out.push(
+      '**⚠️ Terse / vague.** Resolve against the pinned element + screenshot/snapshot before editing (e.g. "cạnh x"→adjacent control, "lên header"→`<header>`, "to quá"→reduce the pinned element\'s size). State your interpretation in one line, then apply. Don\'t over-interpret into unrelated changes.',
+      '',
+    );
+  }
+  return out;
+}
+
+function evidenceLines(p, project, appUrl, locMap) {
+  const out = [];
+  if (p.outerHTML) out.push('**Element HTML:**', '```html', tslice(p.outerHTML, 800), '```', '');
+  if (p.img_url) out.push(`**Screenshot:** ${p.img_url}`, '');
+  if (p.snapshot_url)
+    out.push(`**DOM snapshot (open in browser):** ${appUrl}/api/snapshot/${project.slug}/${p.pin_id}`, '');
+  else out.push('_(No DOM snapshot — static section; rely on element HTML + screenshot.)_', '');
+
+  const location = locMap && locMap[p.pin_id];
+  if (location) {
+    out.push(
+      `**📍 LOCATED SOURCE WINDOW (live source, ~line ${location.line} — server-matched this pin's element):**`,
+      '```html',
+      location.window,
+      '```',
+    );
+    out.push(
+      '→ Build `patch_source` finds by **copying VERBATIM from this window** — do NOT retype from memory (one wrong char = batch abort). Need more context? `read_source_range` around this line. No need to read the whole file.',
+      '',
+    );
+  } else if (locMap) {
+    out.push(
+      '_(Server could NOT locate this element in the live source — likely rendered dynamically. Use `get_source_outline` → `read_source_range` to find it before editing; verify against the element HTML above.)_',
+      '',
+    );
+  }
+  return out;
+}
+
+function analyzeThread(p, selCmts) {
+  const questions = (p.thread || []).filter((r) => r.kind === 'question');
+  const replies = (p.thread || []).filter((r) => !isAIUpdate(r) && r.kind !== 'question');
+  const updates = (p.thread || []).filter((r) => isAIUpdate(r) && r.kind !== 'question');
+  const lu = lastUpdateTs(p);
+  const isNew = (r) => !!(lu && (r.ts || '') > lu);
+  const include = new Set(selCmts);
+  replies.forEach((r) => {
+    if (isNew(r)) include.add(r.pin_id);
+  });
+  const lastQuestionTs = questions.length ? questions[questions.length - 1].ts || '' : '';
+  if (lastQuestionTs)
+    replies.forEach((r) => {
+      if ((r.ts || '') > lastQuestionTs) include.add(r.pin_id);
+    });
+  const chosen = replies.filter((r) => include.has(r.pin_id));
+  return { questions, replies, updates, chosen, isNew, lastQuestionTs };
+}
+
+function questionLines({ questions, replies, lastQuestionTs }) {
+  if (!questions.length) return [];
+  const out = [];
+  const answered = replies.some((r) => (r.ts || '') > lastQuestionTs);
+  out.push(
+    answered
+      ? `**❓ You asked ${questions.length} clarification question${questions.length > 1 ? 's' : ''} earlier (pin was NEEDS_INFO) — the reviewer's reply is in the comments below. Use it to resolve the ORIGINAL feedback; do NOT re-ask the same thing:**`
+      : `**❓ You asked ${questions.length} clarification question${questions.length > 1 ? 's' : ''} earlier (pin was NEEDS_INFO) — the reviewer has NOT replied yet. Do NOT guess an answer or edit this pin; leave it parked until the reply arrives (it re-queues automatically):**`,
+  );
+  questions.forEach((q) =>
+    out.push(`  ❔ ${(q.ts || '').slice(0, 19).replace('T', ' ')}: ${tslice(q.text || '', 200)}`),
+  );
+  out.push('');
+  return out;
+}
+
+function designerCommentLines({ chosen, isNew }, selCmts) {
+  if (!chosen.length) return [];
+  const out = [];
+  const autoNew = chosen.filter((r) => isNew(r) && !selCmts.has(r.pin_id)).length;
+  const head =
+    autoNew > 0
+      ? `**Designer comments (${chosen.length}, incl. ${autoNew} 🔔 new after last apply — auto-surfaced) — read these before assuming the pin is done:**`
+      : `**Designer comments (${chosen.length} selected) — apply together with the main feedback:**`;
+  out.push(head);
+  chosen.forEach((r) => {
+    out.push(
+      `  ↪ **${r.author || 'anon'}** · ${(r.ts || '').slice(0, 19).replace('T', ' ')}${isNew(r) ? ' 🔔 NEW (after last apply)' : ''}: ${r.text || ''}`,
+    );
+    if (r.img_url) out.push(`     Image (reproduce this look): ${r.img_url}`);
+  });
+  if (chosen.length >= 2)
+    out.push(
+      `  → **Reconcile** these ${chosen.length} comments into one coherent change; newer overrides older; flag any real conflict.`,
+    );
+  out.push('');
+  return out;
+}
+
+function appliedUpdateLines({ updates, chosen, isNew }) {
+  if (!updates.length) return [];
+  const out = [];
+  const hasNewAfterApply = chosen.some(isNew);
+  if (hasNewAfterApply) {
+    out.push(
+      `**⚠️ Applied before (${updates.length}) — but NEW comments above came AFTER the last apply. "Applied" does NOT mean "done" here: read the 🔔 NEW comments as fresh feedback, decide whether to adjust/redo (don't just skip):**`,
+    );
+  } else {
+    out.push(`**Already applied (${updates.length}) — context, don't redo:**`);
+  }
+  updates.forEach((r) => out.push(`  ✓ ${r.version || ''}: ${tslice(r.text || '', 120)}`));
+  out.push(
+    "  ⚠ **Drift check:** if `get_source` shows the changes listed above are NOT actually in the prototype anymore (lost during a later edit/redeploy), say so explicitly and re-apply — don't silently treat this pin as done.",
+  );
+  out.push('');
+  return out;
+}
+
+function threadLines(p, selCmts) {
+  const thread = analyzeThread(p, selCmts);
+  const skipped = thread.replies.length - thread.chosen.length;
+  return [
+    ...questionLines(thread),
+    ...designerCommentLines(thread, selCmts),
+    ...appliedUpdateLines(thread),
+    ...(skipped > 0 ? [`_(${skipped} older comment(s) — pre-apply context, excluded.)_`, ''] : []),
+  ];
+}
+
+function pinLines(p, i, { project, selCmts, appUrl, pinTags, locMap, churnBySelector }) {
+  const c = pinClarity(p);
+  const churnN = churnBySelector[p.selector] || 0;
+  return [
+    ...pinHeadLines(p, i, c),
+    ...clarityNudgeLines(p, project, pinTags),
+    ...feedbackTypeLines(p),
+    ...ambiguitySignalLines(p, churnN),
+    ...fermiLines(p, c, churnN),
+    ...routeLines(p),
+    ...memoryLines(p),
+    ...reviewerTagLines(p, pinTags),
+    ...locationLines(p),
+    ...clarityWarningLines(c),
+    ...evidenceLines(p, project, appUrl, locMap),
+    ...threadLines(p, selCmts),
+    '**🔒 Scope:** only this subtree + CSS/JS targeting it. Grep before shared edits. Skip if it affects other flows.',
+    '',
+    '---',
+    '',
+  ];
+}
+
+function batchNoteLines(list) {
+  const out = [];
   if (list.length > 4) {
     const tooMany =
       list.length > 12
@@ -1372,7 +1362,11 @@ export function buildPrompt(
       '',
     );
   }
+  return out;
+}
 
+function finishChecklistLines(project) {
+  const out = [];
   out.push("## Finish checklist (do these, don't skip)");
   out.push(
     `1. **Publish:** \`update_source("${project.slug}", html)\` for small files, or \`patch_source("${project.slug}", [{find,replace}])\` for files ≥50KB (recommended — avoids output-token truncation). Pushes edits to the live URL.`,
@@ -1387,6 +1381,32 @@ export function buildPrompt(
     '4. **If you skipped or asked instead of fixing:** say which pin_id and why, so the reviewer can decide.',
     '',
   );
+  return out;
+}
 
-  return out.join('\n');
+export function buildPrompt(
+  project,
+  pins,
+  selPins,
+  selCmts,
+  appUrl = '',
+  pinTags: Record<string, string[]> = {},
+  locMap: Record<string, unknown> | null = null,
+  mode: 'interactive' | 'auto' = 'interactive',
+): string | null {
+  const list = selectPromptPins(pins, selPins, selCmts);
+  if (!list.length) return null;
+  const churnBySelector = ambiguitySignals(pins).churn;
+  const pinContext = { project, selCmts, appUrl, pinTags, locMap, churnBySelector };
+  return [
+    ...headerLines(project, list, pinTags),
+    ...sourceGuideLines(project, locMap),
+    ...batchFocusLines(list),
+    ...interpretationLines(),
+    ...modeLines(mode),
+    ...pinIndexLines(list),
+    ...list.flatMap((p, i) => pinLines(p, i, pinContext)),
+    ...batchNoteLines(list),
+    ...finishChecklistLines(project),
+  ].join('\n');
 }

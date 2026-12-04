@@ -1,3 +1,9 @@
+import { VOID_ELEMENTS } from './html-validate';
+
+const MAX_OUTLINE_NODES = 4000;
+const MAX_TREE_CHARS = 8000;
+const MAX_CLASSES_PER_NODE = 6;
+
 interface OutlineNode {
   tag: string;
   depth: number;
@@ -8,7 +14,7 @@ interface OutlineNode {
   children: OutlineNode[];
 }
 
-export interface OutlineSections {
+interface OutlineSections {
   head?: { offset: number; length: number };
   body?: { offset: number; length: number };
   scripts?: { count: number; total_bytes: number };
@@ -23,12 +29,11 @@ export function buildOutline(html: string, depth = 4, topClasses = 30) {
     depth,
     sections: sectionSizes(html),
     top_classes: classFrequency(html, topClasses),
-    tree: renderTree(tree).join('\n').slice(0, 8000),
+    tree: renderTree(tree).join('\n').slice(0, MAX_TREE_CHARS),
   };
 }
 
 function scanTree(html: string, maxDepth: number) {
-  const MAX_NODES = 4000;
   const root: OutlineNode = {
     tag: '#root',
     depth: -1,
@@ -41,7 +46,7 @@ function scanTree(html: string, maxDepth: number) {
   let nodes = 0;
   const tagRe = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>/g;
   let m: RegExpExecArray | null;
-  while ((m = tagRe.exec(html)) !== null && nodes < MAX_NODES) {
+  while ((m = tagRe.exec(html)) !== null && nodes < MAX_OUTLINE_NODES) {
     const closing = m[1] === '/';
     const tag = m[2].toLowerCase();
     const attrs = m[3] || '';
@@ -56,7 +61,7 @@ function scanTree(html: string, maxDepth: number) {
       }
       continue;
     }
-    const isVoid = /^(meta|link|br|hr|img|input|source|area|base|col|embed|wbr|track|param)$/.test(tag);
+    const isVoid = VOID_ELEMENTS.has(tag);
     const selfClose = isVoid || /\/\s*>$/.test(m[0]);
     if (stack.length - 1 >= maxDepth + 1) {
       if (!selfClose) {
@@ -73,7 +78,7 @@ function scanTree(html: string, maxDepth: number) {
       tag,
       depth: stack.length - 1,
       id: idMatch ? idMatch[1] : null,
-      classes: classMatch ? classMatch[1].trim().split(/\s+/).slice(0, 6) : [],
+      classes: classMatch ? classMatch[1].trim().split(/\s+/).slice(0, MAX_CLASSES_PER_NODE) : [],
       start: at,
       end: at + m[0].length,
       children: [],
@@ -114,29 +119,18 @@ function classFrequency(html: string, top: number): { class: string; count: numb
     .map(([c, n]) => ({ class: c, count: n }));
 }
 
+function measureBlocks(html: string, tagName: 'script' | 'style'): { count: number; total_bytes: number } {
+  const blocks: string[] = html.match(new RegExp(`<${tagName}\\b[^>]*>[\\s\\S]*?</${tagName}>`, 'gi')) ?? [];
+  return { count: blocks.length, total_bytes: blocks.reduce((total, block) => total + block.length, 0) };
+}
+
 function sectionSizes(html: string): OutlineSections {
-  const out: OutlineSections = {};
-  const headM = /<head\b[^>]*>([\s\S]*?)<\/head>/i.exec(html);
-  const bodyM = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html);
-  if (headM) out.head = { offset: headM.index, length: headM[0].length };
-  if (bodyM) out.body = { offset: bodyM.index, length: bodyM[0].length };
-  let scriptTotal = 0;
-  let scriptCount = 0;
-  const scriptRe = /<script\b[^>]*>[\s\S]*?<\/script>/gi;
-  let sm: RegExpExecArray | null;
-  while ((sm = scriptRe.exec(html)) !== null) {
-    scriptCount++;
-    scriptTotal += sm[0].length;
-  }
-  out.scripts = { count: scriptCount, total_bytes: scriptTotal };
-  let styleTotal = 0;
-  let styleCount = 0;
-  const styleRe = /<style\b[^>]*>[\s\S]*?<\/style>/gi;
-  let stm: RegExpExecArray | null;
-  while ((stm = styleRe.exec(html)) !== null) {
-    styleCount++;
-    styleTotal += stm[0].length;
-  }
-  out.styles = { count: styleCount, total_bytes: styleTotal };
-  return out;
+  const sections: OutlineSections = {};
+  const headMatch = /<head\b[^>]*>([\s\S]*?)<\/head>/i.exec(html);
+  const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html);
+  if (headMatch) sections.head = { offset: headMatch.index, length: headMatch[0].length };
+  if (bodyMatch) sections.body = { offset: bodyMatch.index, length: bodyMatch[0].length };
+  sections.scripts = measureBlocks(html, 'script');
+  sections.styles = measureBlocks(html, 'style');
+  return sections;
 }

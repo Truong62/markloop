@@ -1,23 +1,37 @@
-import { Injectable } from '@nestjs/common';
-import type { Prisma, Project } from 'generated/prisma/client';
+import { Injectable, Logger } from '@nestjs/common';
+import type { Project } from 'generated/prisma/client';
 import type { ApiKeyContext } from 'src/apikey/apikey.service';
-import { PrismaService } from 'src/prisma/prisma.service';
 import { ProjectRepository } from 'src/project/project.repo';
 import { RealtimeGateway } from 'src/realtime/realtime.gateway';
 import { ApiKeyScope } from 'src/shared/constants/apikey.constants';
+import { SharedUserRepository } from 'src/shared/repository/sharedUser.repo';
 import { AccessService } from 'src/shared/service/access.service';
+import { McpProjectRepository } from './mcp-project.repo';
+import { formatErrorMessage } from './mcp-text';
 
 const MCP_SEEN_THROTTLE_MS = 30_000;
+const MIN_SUBSTRING_QUERY_LENGTH = 2;
+
+const containsQuery = (project: Project, query: string): boolean =>
+  (project.name || '').toLowerCase().includes(query) || project.slug.toLowerCase().includes(query);
+
+const matchesProjectQuery = (project: Project, rawInput: string, query: string): boolean =>
+  project.id === rawInput ||
+  project.slug === rawInput ||
+  (project.name || '').toLowerCase() === query ||
+  (query.length >= MIN_SUBSTRING_QUERY_LENGTH && containsQuery(project, query));
 
 @Injectable()
 export class McpScopeService {
+  private readonly logger = new Logger(McpScopeService.name);
   private readonly mcpSeenTouchedAt = new Map<string, number>();
 
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly mcpProjectRepo: McpProjectRepository,
     private readonly projectRepo: ProjectRepository,
     private readonly accessService: AccessService,
     private readonly realtimeGateway: RealtimeGateway,
+    private readonly sharedUserRepository: SharedUserRepository,
   ) {}
 
   async canEditProject(ctx: ApiKeyContext, projectId: string): Promise<boolean> {
@@ -28,16 +42,13 @@ export class McpScopeService {
   }
 
   async visibleProjects(ctx: ApiKeyContext): Promise<Project[]> {
-    if (ctx.scope === ApiKeyScope.MASTER) {
-      return this.prisma.project.findMany({ orderBy: { createdAt: 'desc' } });
-    }
+    if (ctx.scope === ApiKeyScope.MASTER) return this.mcpProjectRepo.findAllNewestFirst();
     if (ctx.scope === ApiKeyScope.PROJECT) {
       if (!ctx.projectId) return [];
-      const p = await this.prisma.project.findUnique({ where: { id: ctx.projectId } });
-      return p ? [p] : [];
+      const project = await this.mcpProjectRepo.findById(ctx.projectId);
+      return project ? [project] : [];
     }
-    const list = await this.projectRepo.findManyForUser(ctx.ownerId);
-    return list;
+    return this.projectRepo.findManyForUser(ctx.ownerId);
   }
 
   async resolveProject(ctx: ApiKeyContext, input: string): Promise<Project | null> {
@@ -49,66 +60,58 @@ export class McpScopeService {
     return found;
   }
 
-  // Targeted resolution (exact id → slug → name) instead of loading every visible project (with member
-  // includes) on every tool call just to resolve one name. Only the fuzzy substring match still falls back
-  // to the visible-projects scan — it is the rare path (agents normally pass an id/slug/exact name).
-  private async findProjectMatch(ctx: ApiKeyContext, raw: string): Promise<Project | null> {
-    const q = raw.toLowerCase();
-    if (ctx.scope === ApiKeyScope.PROJECT) {
-      // Project-scoped keys can only ever match their single project — one findUnique, match in memory.
-      const [only] = await this.visibleProjects(ctx);
-      if (!only) return null;
-      const matches =
-        only.id === raw ||
-        only.slug === raw ||
-        (only.name || '').toLowerCase() === q ||
-        (q.length >= 2 &&
-          ((only.name || '').toLowerCase().includes(q) || only.slug.toLowerCase().includes(q)));
-      return matches ? only : null;
+  async transferProjectOwnership(
+    ctx: ApiKeyContext,
+    project: Project,
+    newOwnerEmail: string,
+  ): Promise<string> {
+    const isOwner = project.ownerId === ctx.ownerId;
+    if (ctx.scope !== ApiKeyScope.MASTER && !isOwner) {
+      return `(không transfer được — key bạn dùng không phải owner project "${project.slug}". Chỉ owner hiện tại hoặc master key được chuyển.)`;
     }
-    const scopeWhere = ctx.scope === ApiKeyScope.MASTER ? {} : this.memberAccessWhere(ctx.ownerId);
-    // Ambiguous exact-name matches keep the old scan's pick: MASTER scanned createdAt desc, OWNER updatedAt desc.
-    const orderBy: Prisma.ProjectOrderByWithRelationInput =
-      ctx.scope === ApiKeyScope.MASTER ? { createdAt: 'desc' } : { updatedAt: 'desc' };
+    const newOwner = await this.sharedUserRepository.findUnique({ email: newOwnerEmail });
+    if (!newOwner) return `(không thấy user với email "${newOwnerEmail}".)`;
+    await this.mcpProjectRepo.updateOwner(project.id, newOwner.id);
+    return `✓ Project "${project.slug}" đã chuyển owner sang ${newOwner.name} (${newOwner.email}).`;
+  }
+
+  private async findProjectMatch(ctx: ApiKeyContext, rawInput: string): Promise<Project | null> {
+    const query = rawInput.toLowerCase();
+    if (ctx.scope === ApiKeyScope.PROJECT) {
+      const [onlyProject] = await this.visibleProjects(ctx);
+      if (!onlyProject) return null;
+      return matchesProjectQuery(onlyProject, rawInput, query) ? onlyProject : null;
+    }
+    const isMaster = ctx.scope === ApiKeyScope.MASTER;
+    const memberUserId = isMaster ? null : ctx.ownerId;
     return (
-      (await this.prisma.project.findFirst({ where: { AND: [scopeWhere, { id: raw }] } })) ??
-      (await this.prisma.project.findFirst({ where: { AND: [scopeWhere, { slug: raw }] } })) ??
-      (await this.prisma.project.findFirst({
-        where: { AND: [scopeWhere, { name: { equals: raw, mode: 'insensitive' } }] },
-        orderBy,
-      })) ??
-      (q.length >= 2 ? await this.findBySubstringScan(ctx, q) : null)
+      (await this.mcpProjectRepo.findAccessibleById(rawInput, memberUserId)) ??
+      (await this.mcpProjectRepo.findAccessibleBySlug(rawInput, memberUserId)) ??
+      (await this.mcpProjectRepo.findAccessibleByName(
+        rawInput,
+        memberUserId,
+        isMaster ? 'createdAt' : 'updatedAt',
+      )) ??
+      (query.length >= MIN_SUBSTRING_QUERY_LENGTH ? await this.findBySubstringScan(ctx, query) : null)
     );
   }
 
-  private async findBySubstringScan(ctx: ApiKeyContext, q: string): Promise<Project | null> {
-    const list = await this.visibleProjects(ctx);
-    return (
-      list.find((p) => (p.name || '').toLowerCase().includes(q) || p.slug.toLowerCase().includes(q)) ?? null
-    );
-  }
-
-  // Same access rule as ProjectRepository.findManyForUser: owner, direct member, or workspace member.
-  private memberAccessWhere(userId: string): Prisma.ProjectWhereInput {
-    return {
-      OR: [
-        { ownerId: userId },
-        { members: { some: { userId } } },
-        { workspace: { members: { some: { userId } } } },
-      ],
-    };
+  private async findBySubstringScan(ctx: ApiKeyContext, query: string): Promise<Project | null> {
+    const projects = await this.visibleProjects(ctx);
+    return projects.find((project) => containsQuery(project, query)) ?? null;
   }
 
   private touchMcpSeen(projectId: string): void {
     const now = Date.now();
-    const last = this.mcpSeenTouchedAt.get(projectId);
-    if (last !== undefined && now - last < MCP_SEEN_THROTTLE_MS) return;
+    const lastTouchedAt = this.mcpSeenTouchedAt.get(projectId);
+    if (lastTouchedAt !== undefined && now - lastTouchedAt < MCP_SEEN_THROTTLE_MS) return;
     this.mcpSeenTouchedAt.set(projectId, now);
-    void this.prisma.project
-      .update({ where: { id: projectId }, data: { mcpSeenAt: new Date(now) } })
+    void this.mcpProjectRepo
+      .touchMcpSeen(projectId, new Date(now))
       .then(() => this.realtimeGateway.emitAgentSeen(projectId))
-      .catch(() => {
+      .catch((error: unknown) => {
         this.mcpSeenTouchedAt.delete(projectId);
+        this.logger.warn(`touchMcpSeen failed for project ${projectId}: ${formatErrorMessage(error)}`);
       });
   }
 }
