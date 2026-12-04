@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import type { ApiKey } from 'generated/prisma/client';
 import { ActivityService } from 'src/activity/activity.service';
 import { QuotaExceededException } from 'src/billing/billing.error';
 import { PlanService } from 'src/billing/plan.service';
 import { ApiKeyScope } from 'src/shared/constants/apikey.constants';
+import { isUniqueViolation } from 'src/shared/prisma-error.helper';
 import { AccessService } from 'src/shared/service/access.service';
 import {
   ApiKeyForbiddenException,
@@ -25,8 +26,20 @@ export interface ApiKeyContext {
 // Agent is "online" if its key was used recently (each watch_feedback loop ~50s re-verifies the key).
 const AGENT_ONLINE_WINDOW_MS = 120_000;
 
+const API_KEY_PREFIX = 'sk_';
+const API_KEY_RANDOM_BYTES = 24;
+const API_KEY_DISPLAY_PREFIX_LENGTH = 12;
+const GATEWAY_KEY_LABEL = 'MCP Gateway';
+
+const API_KEY_ACCESS_ERRORS = {
+  notFound: ApiKeyProjectNotFoundException,
+  forbidden: ApiKeyForbiddenException,
+};
+
 @Injectable()
 export class ApiKeyService {
+  private readonly logger = new Logger(ApiKeyService.name);
+
   constructor(
     private readonly apiKeyRepository: ApiKeyRepository,
     private readonly accessService: AccessService,
@@ -38,13 +51,12 @@ export class ApiKeyService {
     return createHash('sha256').update(raw).digest('hex');
   }
 
-  // Generate raw key + prefix + hash. The raw secret is returned only once (DB stores the hash).
-  private genKey() {
-    const raw = `sk_${randomBytes(24).toString('hex')}`;
-    return { raw, prefix: raw.slice(0, 12), hash: this.hashKey(raw) };
+  private generateKey() {
+    const raw = `${API_KEY_PREFIX}${randomBytes(API_KEY_RANDOM_BYTES).toString('hex')}`;
+    return { raw, prefix: raw.slice(0, API_KEY_DISPLAY_PREFIX_LENGTH), hash: this.hashKey(raw) };
   }
 
-  private toPublic(key: ApiKey) {
+  private toPublicApiKey(key: ApiKey) {
     return {
       id: key.id,
       prefix: key.prefix,
@@ -52,7 +64,6 @@ export class ApiKeyService {
       scope: key.scope,
       projectId: key.projectId,
       isGateway: key.isGateway,
-      // BigInt → number (safe below 2^53 at any realistic scale).
       toolCalls: key.toolCalls,
       bytesProcessed: Number(key.bytesProcessed),
       lastUsedAt: key.lastUsedAt,
@@ -62,15 +73,17 @@ export class ApiKeyService {
 
   async list(ownerId: string) {
     const keys = await this.apiKeyRepository.findManyByOwner(ownerId);
-    return { data: keys.map((k) => this.toPublic(k)) };
+    return { data: keys.map((key) => this.toPublicApiKey(key)) };
   }
 
   async create(body: CreateApiKeyBodyType, ownerId: string) {
     if (body.scope === ApiKeyScope.PROJECT) {
-      const project = await this.apiKeyRepository.findProject(body.projectId!);
-      if (!project) throw ApiKeyProjectNotFoundException;
-      const access = await this.accessService.resolve(body.projectId!, ownerId);
-      if (!access || !this.accessService.isOwner(access)) throw ApiKeyForbiddenException;
+      await this.accessService.resolveOrThrow(
+        body.projectId!,
+        ownerId,
+        (access) => this.accessService.isOwner(access),
+        API_KEY_ACCESS_ERRORS,
+      );
     }
 
     const billing = await this.planService.resolveContext(ownerId);
@@ -84,7 +97,7 @@ export class ApiKeyService {
       });
     }
 
-    const { raw, prefix, hash } = this.genKey();
+    const { raw, prefix, hash } = this.generateKey();
     const created = await this.apiKeyRepository.create({
       hash,
       prefix,
@@ -99,41 +112,38 @@ export class ApiKeyService {
       metadata: { scope: body.scope },
     });
 
-    return { ...this.toPublic(created), key: raw };
+    return { ...this.toPublicApiKey(created), key: raw };
   }
 
   // User's MCP gateway key (null if not yet created) — for the MCP page to render the command.
   // Does NOT return the raw secret: the gateway is now reveal-once (full key shown only on create/rotate).
   async getGateway(ownerId: string) {
     const gateway = await this.apiKeyRepository.findGateway(ownerId);
-    return { gateway: gateway ? this.toPublic(gateway) : null };
+    return { gateway: gateway ? this.toPublicApiKey(gateway) : null };
   }
 
   // Create-if-absent gateway key (scope OWNER, isGateway). Secret is returned ONLY on creation (reveal-once).
   // No quota check — each user is guaranteed exactly one gateway.
   async ensureGateway(ownerId: string) {
     const existing = await this.apiKeyRepository.findGateway(ownerId);
-    if (existing) return { ...this.toPublic(existing), key: null, created: false };
+    if (existing) return { ...this.toPublicApiKey(existing), key: null, created: false };
 
-    const { raw, prefix, hash } = this.genKey();
+    const { raw, prefix, hash } = this.generateKey();
     try {
       const created = await this.apiKeyRepository.create({
         hash,
         prefix,
-        label: 'MCP Gateway',
+        label: GATEWAY_KEY_LABEL,
         scope: ApiKeyScope.OWNER,
         ownerId,
         isGateway: true,
       });
-      return { ...this.toPublic(created), key: raw, created: true };
-    } catch (e) {
-      // Concurrent ensureGateway: the "one gateway per owner" partial unique index rejected the duplicate →
-      // return the winner's key (its secret was revealed to the winning request only).
-      if (e && typeof e === 'object' && 'code' in e && (e as { code?: string }).code === 'P2002') {
-        const winner = await this.apiKeyRepository.findGateway(ownerId);
-        if (winner) return { ...this.toPublic(winner), key: null, created: false };
-      }
-      throw e;
+      return { ...this.toPublicApiKey(created), key: raw, created: true };
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      const winner = await this.apiKeyRepository.findGateway(ownerId);
+      if (!winner) throw error;
+      return { ...this.toPublicApiKey(winner), key: null, created: false };
     }
   }
 
@@ -142,18 +152,20 @@ export class ApiKeyService {
     const existing = await this.apiKeyRepository.findGateway(ownerId);
     if (!existing) return this.ensureGateway(ownerId);
 
-    const { raw, prefix, hash } = this.genKey();
+    const { raw, prefix, hash } = this.generateKey();
     const rotated = await this.apiKeyRepository.rotate(existing.id, hash, prefix);
-    return { ...this.toPublic(rotated), key: raw, created: false };
+    return { ...this.toPublicApiKey(rotated), key: raw, created: false };
   }
-  // List of agents (keys) that can act on the project plus their online status — for the @agent popover (EDITOR+ only).
-  async listProjectAgents(projectId: string, userId: string) {
-    const project = await this.apiKeyRepository.findProject(projectId);
-    if (!project) throw ApiKeyProjectNotFoundException;
-    const access = await this.accessService.resolve(projectId, userId);
-    if (!access || !this.accessService.canEdit(access)) throw ApiKeyForbiddenException;
 
-    const keys = await this.apiKeyRepository.findAgentsForProject(projectId, project.ownerId);
+  async listProjectAgents(projectId: string, userId: string) {
+    const access = await this.accessService.resolveOrThrow(
+      projectId,
+      userId,
+      (projectAccess) => this.accessService.canEdit(projectAccess),
+      API_KEY_ACCESS_ERRORS,
+    );
+
+    const keys = await this.apiKeyRepository.findAgentsForProject(projectId, access.ownerId);
     const now = Date.now();
     return {
       data: keys.map((key) => ({
@@ -166,11 +178,8 @@ export class ApiKeyService {
     };
   }
 
-  // Set of valid key ids for the project — to validate @agent mentions (no access check; caller gates it).
-  async agentIdSetForProject(projectId: string): Promise<Set<string>> {
-    const project = await this.apiKeyRepository.findProject(projectId);
-    if (!project) return new Set();
-    const keys = await this.apiKeyRepository.findAgentsForProject(projectId, project.ownerId);
+  async agentIdSetForProject(projectId: string, projectOwnerId: string | null): Promise<Set<string>> {
+    const keys = await this.apiKeyRepository.findAgentsForProject(projectId, projectOwnerId);
     return new Set(keys.map((key) => key.id));
   }
 
@@ -185,13 +194,15 @@ export class ApiKeyService {
     if (!raw) throw InvalidApiKeyException;
     const key = await this.apiKeyRepository.findByHash(this.hashKey(raw));
     if (!key || !key.ownerId) throw InvalidApiKeyException;
-    // Fire-and-forget lastUsedAt bump — don't add a blocking write to the hot path on every /ai and /mcp call.
-    void this.apiKeyRepository.touch(key.id).catch(() => {});
+    void this.apiKeyRepository.touch(key.id).catch((error) => {
+      this.logger.debug(`Failed to record last use of API key ${key.id}: ${String(error)}`);
+    });
     return { keyId: key.id, ownerId: key.ownerId, scope: key.scope, projectId: key.projectId };
   }
 
-  // Fire-and-forget: accumulate usage after each MCP tool call. A DB error must not break the response.
   recordUsage(keyId: string, bytes: number): void {
-    void this.apiKeyRepository.recordUsage(keyId, bytes).catch(() => {});
+    void this.apiKeyRepository.recordUsage(keyId, bytes).catch((error) => {
+      this.logger.debug(`Failed to record usage of API key ${keyId}: ${String(error)}`);
+    });
   }
 }

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from 'generated/prisma/client';
+import type { PinComment, Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { AiStatus, PinStatus } from 'src/shared/constants/pin.constants';
+import { AGENT_AUTHOR_NAME, AiStatus, PinCommentKind, PinStatus } from 'src/shared/constants/pin.constants';
 import { userBasicSelect } from 'src/shared/repository/select';
 import { keyToPublicUrl } from 'src/storage/object-url';
 import type { MentionType, PinAnchorType } from './pin.model';
@@ -17,7 +17,10 @@ const pinInclude = {
 } satisfies Prisma.PinInclude;
 
 export type PinWithComments = Prisma.PinGetPayload<{ include: typeof pinInclude }>;
-type PinCommentWithAuthor = PinWithComments['comments'][number];
+export type PinCommentWithAuthor = PinWithComments['comments'][number];
+type PinCommentWithProjectId = Prisma.PinCommentGetPayload<{
+  include: { pin: { select: { projectId: true } } };
+}>;
 
 // Slim variant for MCP triage/prompt paths: drops the base64 data-URL imageUrl payloads (pin + comments, up
 // to ~8KB each) that those paths never render — toPinView/prompt building only use snapshotUrl + text.
@@ -37,12 +40,61 @@ export type SlimPinWithComments = Prisma.PinGetPayload<{
 
 export type PinStatusFilter = 'open' | 'resolved' | 'all';
 
-const statusFilterWhere = (filter: PinStatusFilter): Prisma.PinWhereInput =>
-  filter === 'resolved'
-    ? { status: PinStatus.VERIFIED }
-    : filter === 'open'
-      ? { status: { not: PinStatus.VERIFIED } }
-      : {};
+const STATUS_FILTER_WHERE: Record<PinStatusFilter, Prisma.PinWhereInput> = {
+  open: { status: { not: PinStatus.VERIFIED } },
+  resolved: { status: PinStatus.VERIFIED },
+  all: {},
+};
+
+const humanCommentWhere = {
+  kind: PinCommentKind.COMMENT,
+  OR: [{ authorName: null }, { authorName: { not: AGENT_AUTHOR_NAME } }],
+} satisfies Prisma.PinCommentWhereInput;
+
+type PinWatchAggregate = {
+  latestPinCreatedAt: Date | null;
+  latestPinUpdatedAt: Date | null;
+  latestHumanCommentAt: Date | null;
+  queuedCount: number;
+};
+
+type PinWatchActivity = {
+  id: string;
+  createdAt: Date;
+  autoFix: boolean | null;
+  aiStatus: AiStatus | null;
+  comments: { createdAt: Date }[];
+};
+
+type CreatePinData = {
+  projectId: string;
+  text: string;
+  anchor: PinAnchorType;
+  url?: string;
+  tag?: string;
+  versionId?: string;
+  authorId?: string | null;
+  authorName?: string | null;
+  clarityScore?: number | null;
+  imageUrl?: string | null;
+  autoFix?: boolean | null;
+  mentions?: MentionType[] | null;
+  aiStatus?: AiStatus;
+  aiStatusAt?: Date;
+  aiRequestedById?: string;
+};
+
+type CreateCommentData = {
+  pinId: string;
+  text: string;
+  parentCommentId?: string;
+  authorId?: string | null;
+  authorName?: string | null;
+  imageUrl?: string | null;
+  kind?: string;
+  versionLabel?: string | null;
+  mentions?: MentionType[] | null;
+};
 
 const resolveAuthor = <T extends { avatar: string | null } | null>(author: T): T =>
   author ? { ...author, avatar: keyToPublicUrl(author.avatar) } : author;
@@ -70,8 +122,22 @@ const resolveSlimPin = (pin: SlimPinWithComments): SlimPinWithComments => ({
 export class PinRepository {
   constructor(private readonly prismaService: PrismaService) {}
 
-  findManyByProject(projectId: string, tx?: Prisma.TransactionClient): Promise<PinWithComments[]> {
+  runInTransaction<Result>(work: (tx: Prisma.TransactionClient) => Promise<Result>): Promise<Result> {
+    return this.prismaService.$transaction(work);
+  }
+
+  private updatePin(
+    id: string,
+    data: Prisma.PinUpdateInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<PinWithComments> {
     return (tx ?? this.prismaService).pin
+      .update({ where: { id }, data, include: pinInclude })
+      .then(resolvePin);
+  }
+
+  findManyByProject(projectId: string): Promise<PinWithComments[]> {
+    return this.prismaService.pin
       .findMany({
         where: { projectId },
         include: pinInclude,
@@ -89,7 +155,7 @@ export class PinRepository {
   ): Promise<SlimPinWithComments[]> {
     return (tx ?? this.prismaService).pin
       .findMany({
-        where: { projectId, ...statusFilterWhere(options.statusFilter ?? 'all') },
+        where: { projectId, ...STATUS_FILTER_WHERE[options.statusFilter ?? 'all'] },
         omit: { imageUrl: true },
         include: slimPinInclude,
         orderBy: { createdAt: 'asc' },
@@ -101,32 +167,18 @@ export class PinRepository {
 
   countByProject(projectId: string, statusFilter: PinStatusFilter = 'all'): Promise<number> {
     return this.prismaService.pin.count({
-      where: { projectId, ...statusFilterWhere(statusFilter) },
+      where: { projectId, ...STATUS_FILTER_WHERE[statusFilter] },
     });
   }
 
-  // Cheapest possible watch_feedback probe (runs every 2s per connected agent): three indexed aggregates
-  // instead of loading every pin + human-comment row. latestPinUpdatedAt catches new pins AND aiStatus flips
-  // (updatedAt bumps on any pin write); latestHumanCommentAt catches new human replies; queuedCount catches
-  // "Try again" re-consent, which must surface regardless of the `since` cursor.
-  async findWatchAggregate(projectId: string): Promise<{
-    latestPinCreatedAt: Date | null;
-    latestPinUpdatedAt: Date | null;
-    latestHumanCommentAt: Date | null;
-    queuedCount: number;
-  }> {
+  async findWatchAggregate(projectId: string): Promise<PinWatchAggregate> {
     const [pinAggregate, commentAggregate, queuedCount] = await Promise.all([
       this.prismaService.pin.aggregate({
         where: { projectId },
         _max: { createdAt: true, updatedAt: true },
       }),
       this.prismaService.pinComment.aggregate({
-        where: {
-          pin: { projectId },
-          kind: 'comment',
-          // Same NULL-safe author filter as findWatchActivity (logged-in users have authorName null).
-          OR: [{ authorName: null }, { authorName: { not: 'Markloop Agent' } }],
-        },
+        where: { pin: { projectId }, ...humanCommentWhere },
         _max: { createdAt: true },
       }),
       this.prismaService.pin.count({ where: { projectId, aiStatus: AiStatus.QUEUED } }),
@@ -145,19 +197,7 @@ export class PinRepository {
       .then((pin) => (pin ? resolvePin(pin) : pin));
   }
 
-  // Detail step of the watch_feedback long-poll, run only after findWatchAggregate reports a change: select
-  // just the fields needed to DECIDE which pins are fresh/eligible (no comment trees, no author URLs).
-  // "Human" comments (kind='comment', not agent) are filtered at the DB. Only the actual fresh pins are then
-  // loaded fully (findManyByProjectSlim) to build the response.
-  findWatchActivity(projectId: string): Promise<
-    {
-      id: string;
-      createdAt: Date;
-      autoFix: boolean | null;
-      aiStatus: AiStatus | null;
-      comments: { createdAt: Date }[];
-    }[]
-  > {
+  findWatchActivity(projectId: string): Promise<PinWatchActivity[]> {
     return this.prismaService.pin.findMany({
       where: { projectId },
       select: {
@@ -165,35 +205,20 @@ export class PinRepository {
         createdAt: true,
         autoFix: true,
         aiStatus: true,
-        comments: {
-          // Logged-in users have authorName null — `not: 'Markloop Agent'` alone would exclude those NULL
-          // rows (SQL NULL semantics), so watch_feedback would never see their replies.
-          where: {
-            kind: 'comment',
-            OR: [{ authorName: null }, { authorName: { not: 'Markloop Agent' } }],
-          },
-          select: { createdAt: true },
-        },
+        comments: { where: humanCommentWhere, select: { createdAt: true } },
       },
     });
   }
 
-  create(data: {
-    projectId: string;
-    text: string;
-    anchor: PinAnchorType;
-    url?: string;
-    tag?: string;
-    versionId?: string;
-    authorId?: string | null;
-    authorName?: string | null;
-    clarityScore?: number | null;
-    imageUrl?: string | null;
-    autoFix?: boolean | null;
-    mentions?: MentionType[] | null;
-    aiRequestedById?: string | null;
-  }): Promise<PinWithComments> {
-    const agentTagged = !!data.aiRequestedById;
+  async findStaleAiPinIds(statuses: AiStatus[], staleBefore: Date): Promise<string[]> {
+    const stalePins = await this.prismaService.pin.findMany({
+      where: { aiStatus: { in: statuses }, aiStatusAt: { lt: staleBefore } },
+      select: { id: true },
+    });
+    return stalePins.map((pin) => pin.id);
+  }
+
+  create(data: CreatePinData): Promise<PinWithComments> {
     return this.prismaService.pin
       .create({
         data: {
@@ -209,52 +234,35 @@ export class PinRepository {
           imageUrl: data.imageUrl ?? null,
           autoFix: data.autoFix ?? null,
           mentions: data.mentions ?? undefined,
-          // Tagging the agent enables auto-fix + enqueues as QUEUED so watch_feedback picks it up immediately.
-          ...(agentTagged
-            ? {
-                autoFix: true,
-                aiStatus: AiStatus.QUEUED,
-                aiStatusAt: new Date(),
-                aiRequestedById: data.aiRequestedById,
-              }
-            : {}),
+          aiStatus: data.aiStatus,
+          aiStatusAt: data.aiStatusAt,
+          aiRequestedById: data.aiRequestedById,
         },
         include: pinInclude,
       })
       .then(resolvePin);
   }
 
-  // Enqueue for agent processing (agent tagged in a reply on an existing pin) + record who tagged.
-  // This is an EXPLICIT human action ("Try again" / @tag), so it also RESETS aiAttempts → a fresh attempt
-  // budget. Without this, a pin that already hit MAX_AI_ATTEMPTS would be re-queued at aiAttempts=3 and get
-  // auto-FAILED again on the very next pickup, silently no-op'ing the user's re-consent.
   queueForAgent(id: string, requestedById: string, tx?: Prisma.TransactionClient): Promise<PinWithComments> {
-    return (tx ?? this.prismaService).pin
-      .update({
-        where: { id },
-        data: {
-          autoFix: true,
-          aiStatus: AiStatus.QUEUED,
-          aiStatusAt: new Date(),
-          aiAttempts: 0,
-          aiRequestedById: requestedById,
-        },
-        include: pinInclude,
-      })
-      .then(resolvePin);
+    return this.updatePin(
+      id,
+      {
+        autoFix: true,
+        aiStatus: AiStatus.QUEUED,
+        aiStatusAt: new Date(),
+        aiAttempts: 0,
+        aiRequestedById: requestedById,
+      },
+      tx,
+    );
   }
 
-  // Re-queue a pin parked NEEDS_INFO once the reviewer answers. Same rationale as queueForAgent: the answer
-  // is an explicit human action, so it also RESETS aiAttempts — otherwise a pin that burned attempts before
-  // asking would hit "Max auto-fix attempts" right after the human replied, no-op'ing their answer.
   requeueAfterReply(id: string, tx?: Prisma.TransactionClient): Promise<PinWithComments> {
-    return (tx ?? this.prismaService).pin
-      .update({
-        where: { id },
-        data: { aiStatus: AiStatus.QUEUED, aiStatusNote: null, aiStatusAt: new Date(), aiAttempts: 0 },
-        include: pinInclude,
-      })
-      .then(resolvePin);
+    return this.updatePin(
+      id,
+      { aiStatus: AiStatus.QUEUED, aiStatusNote: null, aiStatusAt: new Date(), aiAttempts: 0 },
+      tx,
+    );
   }
 
   // Re-reading a WORKING pin (explicit get_prompt pinIds) counts as agent activity: bump aiStatusAt so the
@@ -291,13 +299,7 @@ export class PinRepository {
   }
 
   updateStatus(id: string, status: PinStatus, tx?: Prisma.TransactionClient): Promise<PinWithComments> {
-    return (tx ?? this.prismaService).pin
-      .update({
-        where: { id },
-        data: { status },
-        include: pinInclude,
-      })
-      .then(resolvePin);
+    return this.updatePin(id, { status }, tx);
   }
 
   setAiStatus(
@@ -306,13 +308,7 @@ export class PinRepository {
     note?: string | null,
     tx?: Prisma.TransactionClient,
   ): Promise<PinWithComments> {
-    return (tx ?? this.prismaService).pin
-      .update({
-        where: { id },
-        data: { aiStatus, aiStatusNote: note ?? null, aiStatusAt: new Date() },
-        include: pinInclude,
-      })
-      .then(resolvePin);
+    return this.updatePin(id, { aiStatus, aiStatusNote: note ?? null, aiStatusAt: new Date() }, tx);
   }
 
   // Begin one AI-fix attempt on a pin: bump aiAttempts and flip → WORKING. If the pin has already used up
@@ -359,43 +355,18 @@ export class PinRepository {
   }
 
   updateText(id: string, text: string): Promise<PinWithComments> {
-    return this.prismaService.pin
-      .update({
-        where: { id },
-        data: { text },
-        include: pinInclude,
-      })
-      .then(resolvePin);
+    return this.updatePin(id, { text });
   }
 
   setIntentTags(id: string, tags: string[]): Promise<PinWithComments> {
-    return this.prismaService.pin
-      .update({
-        where: { id },
-        data: { intentTags: tags },
-        include: pinInclude,
-      })
-      .then(resolvePin);
+    return this.updatePin(id, { intentTags: tags });
   }
 
   delete(id: string): Promise<{ id: string }> {
     return this.prismaService.pin.delete({ where: { id }, select: { id: true } });
   }
 
-  createComment(
-    data: {
-      pinId: string;
-      text: string;
-      parentCommentId?: string;
-      authorId?: string | null;
-      authorName?: string | null;
-      imageUrl?: string | null;
-      kind?: string;
-      versionLabel?: string | null;
-      mentions?: MentionType[] | null;
-    },
-    tx?: Prisma.TransactionClient,
-  ) {
+  createComment(data: CreateCommentData, tx?: Prisma.TransactionClient): Promise<PinCommentWithAuthor> {
     return (tx ?? this.prismaService).pinComment
       .create({
         data: {
@@ -405,7 +376,7 @@ export class PinRepository {
           authorId: data.authorId ?? null,
           authorName: data.authorName ?? null,
           imageUrl: data.imageUrl ?? null,
-          kind: data.kind ?? 'comment',
+          kind: data.kind ?? PinCommentKind.COMMENT,
           versionLabel: data.versionLabel ?? null,
           mentions: data.mentions ?? undefined,
         },
@@ -414,7 +385,7 @@ export class PinRepository {
       .then(resolveComment);
   }
 
-  findCommentById(id: string) {
+  findCommentById(id: string): Promise<PinCommentWithProjectId | null> {
     return this.prismaService.pinComment.findUnique({
       where: { id },
       include: { pin: { select: { projectId: true } } },
@@ -422,22 +393,22 @@ export class PinRepository {
   }
 
   async versionBelongsToProject(versionId: string, projectId: string): Promise<boolean> {
-    const v = await this.prismaService.version.findUnique({
+    const version = await this.prismaService.version.findUnique({
       where: { id: versionId },
       select: { projectId: true },
     });
-    return v?.projectId === projectId;
+    return version?.projectId === projectId;
   }
 
   async commentBelongsToPin(commentId: string, pinId: string): Promise<boolean> {
-    const c = await this.prismaService.pinComment.findUnique({
+    const comment = await this.prismaService.pinComment.findUnique({
       where: { id: commentId },
       select: { pinId: true },
     });
-    return c?.pinId === pinId;
+    return comment?.pinId === pinId;
   }
 
-  updateComment(id: string, text: string) {
+  updateComment(id: string, text: string): Promise<PinCommentWithAuthor> {
     return this.prismaService.pinComment
       .update({
         where: { id },
@@ -447,7 +418,7 @@ export class PinRepository {
       .then(resolveComment);
   }
 
-  deleteComment(id: string) {
+  deleteComment(id: string): Promise<PinComment> {
     return this.prismaService.pinComment.delete({ where: { id } });
   }
 }

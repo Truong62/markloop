@@ -55,4 +55,13 @@ describe('RealtimeGateway admin presence', () => {
     await gateway.handleConnection(client);
     expect(client.join).not.toHaveBeenCalledWith('admin');
   });
+
+  it('downgrades the socket to guest when joining a room fails', async () => {
+    const socket = { ...makeSocket('t'), join: jest.fn().mockRejectedValue(new Error('join failed')) };
+
+    await gateway.handleConnection(socket);
+
+    expect(socket.data).toEqual({ userId: null, name: 'Guest', avatar: null });
+    expect(gateway.getOnlineUserIds()).toEqual([]);
+  });
 });

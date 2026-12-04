@@ -9,6 +9,7 @@ import { PinStatus } from 'src/shared/constants/pin.constants';
 import { StorageService } from 'src/storage/storage.service';
 import { VersionRepository } from 'src/version/version.repo';
 import { ApiKeyForbiddenException, ApiKeyProjectNotFoundException } from './apikey.error';
+import type { AiPushVersionBodyType } from './apikey.model';
 import { ApiKeyService, type ApiKeyContext } from './apikey.service';
 
 @Injectable()
@@ -49,7 +50,7 @@ export class AiService {
     return { data: pins };
   }
 
-  async pushVersion(projectId: string, body: { html: string; name?: string }, ctx: ApiKeyContext) {
+  async pushVersion(projectId: string, body: AiPushVersionBodyType, ctx: ApiKeyContext) {
     const project = await this.authorizeProject(projectId, ctx);
     // Same AI-fix feature/quota gate as the MCP publish tools — without it any key (incl. Free) could push
     // unlimited AI versions, bypassing monetization.

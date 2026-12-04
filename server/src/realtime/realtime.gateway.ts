@@ -9,11 +9,12 @@ import {
 } from '@nestjs/websockets';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import type { NotificationWithRefs } from 'src/notification/notification.repo';
-import type { PinWithComments } from 'src/pin/pin.repo';
+import type { PinCommentWithAuthor, PinWithComments } from 'src/pin/pin.repo';
 import envConfig from 'src/shared/config';
 import { AuthType } from 'src/shared/constants/auth.constants';
 import { ROLE_NAME } from 'src/shared/constants/role.constants';
 import { Auth } from 'src/shared/decorators/auth.decorator';
+import type { User } from 'src/shared/models/sharedUser.model';
 import { SharedUserRepository } from 'src/shared/repository/sharedUser.repo';
 import { AccessService } from 'src/shared/service/access.service';
 import { TokenService } from 'src/shared/service/token.service';
@@ -21,7 +22,6 @@ import { keyToPublicUrl } from 'src/storage/object-url';
 import {
   ADMIN_ROOM,
   ClientToServerEvents,
-  PinCommentWithAuthor,
   PresenceUser,
   projectRoom,
   ServerToClientEvents,
@@ -31,6 +31,9 @@ import {
 
 type RealtimeServer = Server<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, SocketData>;
 type RealtimeSocket = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, SocketData>;
+
+const GUEST_DISPLAY_NAME = 'Guest';
+const PRESENCE_BROADCAST_DEBOUNCE_MS = 2000;
 
 @Auth([AuthType.None])
 @WebSocketGateway({
@@ -44,7 +47,7 @@ type RealtimeSocket = Socket<ClientToServerEvents, ServerToClientEvents, Default
 export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() private readonly server!: RealtimeServer;
 
-  private readonly joined = new Map<string, Set<string>>();
+  private readonly joinedProjectIdsBySocketId = new Map<string, Set<string>>();
 
   // userId -> live socket count; a user is online while count > 0.
   private readonly onlineSockets = new Map<string, number>();
@@ -57,34 +60,42 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   ) {}
 
   private hasJoined(client: RealtimeSocket, projectId: string): boolean {
-    return this.joined.get(client.id)?.has(projectId) ?? false;
+    return this.joinedProjectIdsBySocketId.get(client.id)?.has(projectId) ?? false;
+  }
+
+  private async authenticateSocket(token?: string): Promise<{ user: User; isAdmin: boolean } | null> {
+    if (!token) return null;
+    try {
+      const payload = await this.tokenService.validateAccessToken(token);
+      const user = await this.sharedUserRepository.findUnique({ id: payload.userId });
+      return user ? { user, isAdmin: payload.roleName === ROLE_NAME.ADMIN } : null;
+    } catch {
+      return null;
+    }
   }
 
   async handleConnection(client: RealtimeSocket): Promise<void> {
     const auth = client.handshake.auth as { token?: string; authorName?: string };
-    const guestName = auth.authorName?.trim() || 'Guest';
+    const session = await this.authenticateSocket(auth.token);
+    if (!session) return this.markAsGuest(client, auth.authorName);
+
+    const { user, isAdmin } = session;
     try {
-      if (auth.token) {
-        // Full stateful validation (block / password-change / role-change), not just JWT verify — otherwise a
-        // revoked token could open the socket and keep receiving live pin/comment/presence/notification events.
-        const payload = await this.tokenService.validateAccessToken(auth.token);
-        const user = await this.sharedUserRepository.findUnique({ id: payload.userId });
-        if (user) {
-          client.data.userId = user.id;
-          client.data.name = user.name;
-          client.data.avatar = keyToPublicUrl(user.avatar);
-          await client.join(userRoom(user.id));
-          if (payload.roleName === ROLE_NAME.ADMIN) await client.join(ADMIN_ROOM);
-          this.onlineSockets.set(user.id, (this.onlineSockets.get(user.id) ?? 0) + 1);
-          this.schedulePresenceBroadcast();
-          return;
-        }
-      }
+      client.data.userId = user.id;
+      client.data.name = user.name;
+      client.data.avatar = keyToPublicUrl(user.avatar);
+      await client.join(userRoom(user.id));
+      if (isAdmin) await client.join(ADMIN_ROOM);
+      this.onlineSockets.set(user.id, (this.onlineSockets.get(user.id) ?? 0) + 1);
+      this.schedulePresenceBroadcast();
     } catch {
-      // expired/invalid/revoked token - consider as guest
+      this.markAsGuest(client, auth.authorName);
     }
+  }
+
+  private markAsGuest(client: RealtimeSocket, authorName?: string): void {
     client.data.userId = null;
-    client.data.name = guestName;
+    client.data.name = authorName?.trim() || GUEST_DISPLAY_NAME;
     client.data.avatar = null;
   }
 
@@ -97,12 +108,12 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       this.schedulePresenceBroadcast();
     }
 
-    const rooms = this.joined.get(client.id);
+    const rooms = this.joinedProjectIdsBySocketId.get(client.id);
     if (rooms) {
       for (const projectId of rooms) {
         client.to(projectRoom(projectId)).emit('presence:leave', { clientId: client.id });
       }
-      this.joined.delete(client.id);
+      this.joinedProjectIdsBySocketId.delete(client.id);
     }
   }
 
@@ -116,10 +127,10 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
     const room = projectRoom(body.projectId);
     await client.join(room);
-    let rooms = this.joined.get(client.id);
+    let rooms = this.joinedProjectIdsBySocketId.get(client.id);
     if (!rooms) {
       rooms = new Set();
-      this.joined.set(client.id, rooms);
+      this.joinedProjectIdsBySocketId.set(client.id, rooms);
     }
     rooms.add(body.projectId);
 
@@ -134,7 +145,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   ): Promise<void> {
     const room = projectRoom(body.projectId);
     await client.leave(room);
-    this.joined.get(client.id)?.delete(body.projectId);
+    this.joinedProjectIdsBySocketId.get(client.id)?.delete(body.projectId);
     client.to(room).emit('presence:leave', { clientId: client.id });
   }
 
@@ -210,25 +221,20 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     this.presenceTimer = setTimeout(() => {
       this.presenceTimer = null;
       this.server.to(ADMIN_ROOM).emit('admin:presence', { online: this.onlineSockets.size });
-    }, 2000);
+    }, PRESENCE_BROADCAST_DEBOUNCE_MS);
   }
 
-  private toPresence(client: RealtimeSocket): PresenceUser {
+  private toPresence(socket: { id: string; data: SocketData }): PresenceUser {
     return {
-      clientId: client.id,
-      userId: client.data.userId,
-      name: client.data.name,
-      avatar: client.data.avatar,
+      clientId: socket.id,
+      userId: socket.data.userId,
+      name: socket.data.name,
+      avatar: socket.data.avatar,
     };
   }
 
   private async presenceList(projectId: string): Promise<PresenceUser[]> {
     const sockets = await this.server.in(projectRoom(projectId)).fetchSockets();
-    return sockets.map((s) => ({
-      clientId: s.id,
-      userId: s.data.userId,
-      name: s.data.name,
-      avatar: s.data.avatar,
-    }));
+    return sockets.map((socket) => this.toPresence(socket));
   }
 }

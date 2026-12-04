@@ -1,15 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { ApiKey, Project } from 'generated/prisma/client';
+import type { ApiKey } from 'generated/prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { ApiKeyScope } from 'src/shared/constants/apikey.constants';
 
 @Injectable()
 export class ApiKeyRepository {
   constructor(private readonly prismaService: PrismaService) {}
-
-  findProject(id: string): Promise<Project | null> {
-    return this.prismaService.project.findUnique({ where: { id } });
-  }
 
   create(data: {
     hash: string;

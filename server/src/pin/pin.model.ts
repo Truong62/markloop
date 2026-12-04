@@ -72,25 +72,36 @@ export const PinListResSchema = z.object({
   data: z.array(PinWithCommentsSchema),
 });
 
+const PIN_TEXT_MAX_LENGTH = 2000;
+const AUTHOR_NAME_MAX_LENGTH = 100;
+const IMAGE_URL_MAX_LENGTH = 8000;
+const MAX_MENTIONS = 20;
+
+const FeedbackTextSchema = z.string().max(PIN_TEXT_MAX_LENGTH).default('');
+const AuthorNameSchema = z.string().min(1).max(AUTHOR_NAME_MAX_LENGTH).optional();
+const ImageUrlSchema = z.string().max(IMAGE_URL_MAX_LENGTH).optional();
+const MentionListSchema = z.array(MentionSchema).max(MAX_MENTIONS).optional();
+
+const hasTextOrImage = (body: { text: string; imageUrl?: string }): boolean =>
+  body.text.trim().length > 0 || !!body.imageUrl?.trim();
+
+const CONTENT_REQUIRED_ISSUE = { message: 'Content or at least one image is required', path: ['text'] };
+
 export const CreatePinBodySchema = z
   .object({
-    text: z.string().max(2000).default(''),
+    text: FeedbackTextSchema,
     anchor: PinAnchorSchema,
     url: z.string().optional(),
     tag: z.string().max(50).optional(),
     versionId: z.string().uuid().optional(),
-    authorName: z.string().min(1).max(100).optional(),
-    imageUrl: z.string().max(8000).optional(),
+    authorName: AuthorNameSchema,
+    imageUrl: ImageUrlSchema,
     anonymous: z.boolean().optional(),
-    // Commenter opts this feedback into the auto-fix loop.
     autoFix: z.boolean().optional(),
-    mentions: z.array(MentionSchema).max(20).optional(),
+    mentions: MentionListSchema,
   })
   .strict()
-  .refine((b) => b.text.trim().length > 0 || !!b.imageUrl?.trim(), {
-    message: 'Content or at least one image is required',
-    path: ['text'],
-  });
+  .refine(hasTextOrImage, CONTENT_REQUIRED_ISSUE);
 
 export const UpdatePinStatusBodySchema = z
   .object({
@@ -107,7 +118,7 @@ export const UpdatePinAiStatusBodySchema = z
 
 export const UpdatePinTextBodySchema = z
   .object({
-    text: z.string().min(1).max(2000),
+    text: z.string().min(1).max(PIN_TEXT_MAX_LENGTH),
   })
   .strict();
 
@@ -119,24 +130,18 @@ export const UpdatePinTagsBodySchema = z
 
 export const CreateCommentBodySchema = z
   .object({
-    text: z.string().max(2000).default(''),
+    text: FeedbackTextSchema,
     parentCommentId: z.string().uuid().optional(),
-    authorName: z.string().min(1).max(100).optional(),
-    imageUrl: z.string().max(8000).optional(),
+    authorName: AuthorNameSchema,
+    imageUrl: ImageUrlSchema,
     anonymous: z.boolean().optional(),
-    mentions: z.array(MentionSchema).max(20).optional(),
+    mentions: MentionListSchema,
   })
   .strict()
-  .refine((b) => b.text.trim().length > 0 || !!b.imageUrl?.trim(), {
-    message: 'Content or at least one image is required',
-    path: ['text'],
-  });
+  .refine(hasTextOrImage, CONTENT_REQUIRED_ISSUE);
 
 export type MentionType = z.infer<typeof MentionSchema>;
 export type PinAnchorType = z.infer<typeof PinAnchorSchema>;
 export type CreatePinBodyType = z.infer<typeof CreatePinBodySchema>;
-export type UpdatePinStatusBodyType = z.infer<typeof UpdatePinStatusBodySchema>;
 export type UpdatePinAiStatusBodyType = z.infer<typeof UpdatePinAiStatusBodySchema>;
-export type UpdatePinTextBodyType = z.infer<typeof UpdatePinTextBodySchema>;
-export type UpdatePinTagsBodyType = z.infer<typeof UpdatePinTagsBodySchema>;
 export type CreateCommentBodyType = z.infer<typeof CreateCommentBodySchema>;

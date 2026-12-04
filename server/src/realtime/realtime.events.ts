@@ -1,11 +1,5 @@
-import type { Prisma } from 'generated/prisma/client';
 import type { NotificationWithRefs } from 'src/notification/notification.repo';
-import type { PinWithComments } from 'src/pin/pin.repo';
-import type { userBasicSelect } from 'src/shared/repository/select';
-
-export type PinCommentWithAuthor = Prisma.PinCommentGetPayload<{
-  include: { author: { select: typeof userBasicSelect } };
-}>;
+import type { PinCommentWithAuthor, PinWithComments } from 'src/pin/pin.repo';
 
 export interface PresenceUser {
   clientId: string;
