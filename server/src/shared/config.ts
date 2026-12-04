@@ -54,8 +54,6 @@ const configSchema = z
       .transform((v) => (v === undefined ? process.env.NODE_ENV === 'production' : v === 'true')),
     COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
 
-    API_KEY: z.string(),
-
     GOOGLE_CLIENT_ID: z.string(),
     GOOGLE_CLIENT_SECRET: z.string(),
     GOOGLE_REDIRECT_URI: z.string(),
