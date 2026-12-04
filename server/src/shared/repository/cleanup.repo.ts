@@ -24,4 +24,16 @@ export class CleanupRepository {
   deleteWebhookEventsCreatedBefore(cutoff: Date) {
     return this.prismaService.webhookEvent.deleteMany({ where: { createdAt: { lt: cutoff } } });
   }
+
+  deleteThrottleHitsExpiredBefore(now: Date) {
+    return this.prismaService.throttleHit.deleteMany({ where: { expiresAt: { lt: now } } });
+  }
+
+  deleteMcpWatchLeasesExpiredBefore(now: Date) {
+    return this.prismaService.mcpWatchLease.deleteMany({ where: { expiresAt: { lt: now } } });
+  }
+
+  deleteMcpChunkSessionsCreatedBefore(cutoff: Date) {
+    return this.prismaService.mcpChunkSession.deleteMany({ where: { createdAt: { lt: cutoff } } });
+  }
 }

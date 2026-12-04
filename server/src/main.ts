@@ -5,11 +5,12 @@ import { json, raw, urlencoded, type NextFunction, type Request, type Response }
 import helmet from 'helmet';
 import { ZodValidationPipe } from 'nestjs-zod';
 import { AppModule } from './app.module';
+import { createOriginVerifyMiddleware } from './internal/origin-verify.middleware';
 import envConfig from './shared/config';
 
 // Payment webhooks need the raw body to verify signatures (Stripe stripe-signature, Lemon x-signature HMAC).
 const RAW_BODY_PATHS = ['/billing/webhook', '/billing/webhook/lemon'];
-const BODY_SIZE_LIMIT = '12mb';
+const BODY_SIZE_LIMIT = '5mb';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
@@ -17,6 +18,9 @@ async function bootstrap() {
   // socket — otherwise per-IP throttling/brute-force limits all share one bucket. 0 = trust none (dev).
   if (envConfig.TRUST_PROXY_HOPS > 0) {
     app.set('trust proxy', envConfig.TRUST_PROXY_HOPS);
+  }
+  if (envConfig.ORIGIN_VERIFY_SECRET) {
+    app.use(createOriginVerifyMiddleware(envConfig.ORIGIN_VERIFY_SECRET));
   }
   // Security headers. Disabled sub-middlewares would break the prototype flow:
   //   - contentSecurityPolicy: /projects/:id/prototype hand-crafts its own per-response CSP (nonce'd scripts);

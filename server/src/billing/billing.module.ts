@@ -20,6 +20,6 @@ import { StripeService } from './stripe.service';
     BillingService,
     BillingReconcileService,
   ],
-  exports: [PlanService, BillingService, LemonService],
+  exports: [PlanService, BillingService, LemonService, BillingReconcileService],
 })
 export class BillingModule {}

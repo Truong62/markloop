@@ -1,18 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { CleanupRepository } from '../repository/cleanup.repo';
 
-// Nothing reads expired auth rows or months-old log rows, but they accumulate forever — purge them daily
-// so the hot tables (refresh_tokens, verification_codes) and append-only logs stay bounded.
 @Injectable()
 export class CleanupService {
   private readonly logger = new Logger(CleanupService.name);
   private static readonly LOG_RETENTION_DAYS = 180;
   private static readonly MS_PER_DAY = 24 * 60 * 60 * 1000;
+  private static readonly CHUNK_SESSION_RETENTION_MS = CleanupService.MS_PER_DAY;
 
   constructor(private readonly cleanupRepository: CleanupRepository) {}
 
-  @Cron(CronExpression.EVERY_DAY_AT_4AM)
   async purgeExpiredRows(): Promise<void> {
     const now = new Date();
     const logCutoff = new Date(now.getTime() - CleanupService.LOG_RETENTION_DAYS * CleanupService.MS_PER_DAY);
@@ -40,6 +37,28 @@ export class CleanupService {
       }
     } catch (error) {
       this.logger.error(`Purge failed: ${String(error)}`);
+    }
+  }
+
+  async purgeExpiredServerlessState(): Promise<void> {
+    const now = new Date();
+    const chunkSessionCutoff = new Date(now.getTime() - CleanupService.CHUNK_SESSION_RETENTION_MS);
+
+    try {
+      const [throttleHits, watchLeases, chunkSessions] = await Promise.all([
+        this.cleanupRepository.deleteThrottleHitsExpiredBefore(now),
+        this.cleanupRepository.deleteMcpWatchLeasesExpiredBefore(now),
+        this.cleanupRepository.deleteMcpChunkSessionsCreatedBefore(chunkSessionCutoff),
+      ]);
+
+      if (throttleHits.count + watchLeases.count + chunkSessions.count > 0) {
+        this.logger.log(
+          `Purged ${throttleHits.count} throttle hit(s), ${watchLeases.count} watch lease(s), ` +
+            `${chunkSessions.count} chunk session(s)`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(`Serverless state purge failed: ${String(error)}`);
     }
   }
 }

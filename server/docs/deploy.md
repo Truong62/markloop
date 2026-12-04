@@ -1,30 +1,23 @@
-# Manual Backend Deployment
+# Backend Deployment
 
-## 1. Build & push image (local)
+The backend runs on AWS Lambda as a container image (this `Dockerfile` plus the Lambda Web Adapter), behind CloudFront, with Aurora PostgreSQL, EventBridge Scheduler and AppSync Events. Nothing is deployed by hand from this folder any more.
 
-```bash
-docker buildx build --platform linux/amd64 -t markloop:latest .
+- Infrastructure and deploy commands: [`../../infra`](../../infra) (AWS CDK, builds and pushes the image from this `Dockerfile`).
+- Step-by-step deploy and cutover: section 7 of [`../../infra/aws-serverless-design.md`](../../infra/aws-serverless-design.md).
+- Checks to run after a deploy: section 9 of the same document.
 
-aws ecr get-login-password --region ap-southeast-1 --profile markloop \
-  | docker login --username AWS --password-stdin <AWS_ACCOUNT_ID>.dkr.ecr.ap-southeast-1.amazonaws.com
+## Running the image outside Lambda
 
-docker tag markloop:latest <AWS_ACCOUNT_ID>.dkr.ecr.ap-southeast-1.amazonaws.com/markloop:latest
-docker push <AWS_ACCOUNT_ID>.dkr.ecr.ap-southeast-1.amazonaws.com/markloop:latest
-```
+The image still starts as a plain HTTP server (`docker run -p 3000:3000 --env-file .env <image>`); the Lambda Web Adapter extension only runs inside Lambda.
 
-## 2. Pull & run (EC2)
+## Scheduled jobs
 
-Log into the console, then SSH into EC2:
+There is no in-process cron. EventBridge Scheduler invokes the function and the adapter forwards the event to `POST /internal/events`. To run a job by hand (local or deployed):
 
 ```bash
-docker pull <AWS_ACCOUNT_ID>.dkr.ecr.ap-southeast-1.amazonaws.com/markloop:latest
-docker stop markloop && docker rm markloop
-docker run --name markloop -p 80:3000 --env-file .env -d \
-  <AWS_ACCOUNT_ID>.dkr.ecr.ap-southeast-1.amazonaws.com/markloop:latest
+curl -X POST "$API_URL/internal/events" \
+  -H 'content-type: application/json' \
+  -d '{"job":"daily-maintenance","secret":"<CRON_SECRET>"}'
 ```
 
-## AWS Resources
-
-- **S3:** https://ap-southeast-1.console.aws.amazon.com/s3/buckets/markloop?region=ap-southeast-1&tab=objects
-- **ECR:** https://ap-southeast-1.console.aws.amazon.com/ecr/repositories/private/<AWS_ACCOUNT_ID>/markloop/_/details?region=ap-southeast-1
-- **EC2:** https://ap-southeast-1.console.aws.amazon.com/ec2/home?region=ap-southeast-1#InstanceDetails:instanceId=<EC2_INSTANCE_ID>
+Jobs: `daily-maintenance`, `ai-sweep`. A wrong or unset `CRON_SECRET` returns 403.

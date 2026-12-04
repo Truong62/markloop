@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { BillingWebhookService } from './billing-webhook.service';
 import { BillingRepository } from './billing.repo';
 import { LemonService } from './lemon.service';
@@ -16,7 +15,6 @@ export class BillingReconcileService {
     private readonly lemon: LemonService,
   ) {}
 
-  @Cron(CronExpression.EVERY_HOUR)
   async reconcileExpiredSubscriptions(): Promise<void> {
     if (!this.lemon.isEnabled) return;
 

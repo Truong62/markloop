@@ -33,13 +33,7 @@ export class StorageService {
   constructor(private readonly planService: PlanService) {
     this.client = new S3Client({
       region: envConfig.AWS_REGION,
-      // S3-compatible (MinIO local / R2): endpoint + path-style are required to WRITE.
-      // Without them the SDK targets real AWS → publish fails with "bucket must be addressed using the specified endpoint".
       ...(envConfig.S3_ENDPOINT ? { endpoint: envConfig.S3_ENDPOINT, forcePathStyle: true } : {}),
-      credentials: {
-        accessKeyId: envConfig.AWS_ACCESS_KEY_ID || '',
-        secretAccessKey: envConfig.AWS_SECRET_ACCESS_KEY || '',
-      },
     });
   }
 

@@ -64,8 +64,6 @@ const configSchema = z
     RESEND_FROM_EMAIL: z.string(),
 
     AWS_REGION: z.string(),
-    AWS_ACCESS_KEY_ID: z.string().optional(),
-    AWS_SECRET_ACCESS_KEY: z.string().optional(),
     S3_BUCKET: z.string(),
     // Endpoint for S3-compatible storage (e.g. local emulator / R2). When set, enables path-style addressing.
     // Leave empty in prod to use real AWS S3 (virtual-hosted-style).
