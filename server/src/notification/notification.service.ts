@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ActivityService } from 'src/activity/activity.service';
 import { RealtimeGateway } from 'src/realtime/realtime.gateway';
 import { NotificationType } from 'src/shared/constants/notification.constants';
 import { AGENT_AUTHOR_NAME } from 'src/shared/constants/pin.constants';
@@ -40,6 +41,7 @@ export class NotificationService {
     private readonly realtime: RealtimeGateway,
     private readonly sharedUserRepository: SharedUserRepository,
     private readonly emailService: EmailService,
+    private readonly activityService: ActivityService,
   ) {}
 
   async list(userId: string, query: NotificationListQueryType): Promise<NotificationListResType> {
@@ -71,8 +73,8 @@ export class NotificationService {
     pin: { id: string; projectId: string; authorId: string | null; authorName: string | null },
     actorUserId: string,
     excludeUserIds: string[] = [],
-  ): void {
-    void this.notifyProjectAudience({
+  ): Promise<void> {
+    return this.notifyProjectAudience({
       type: NotificationType.PIN_CREATED,
       projectId: pin.projectId,
       pinId: pin.id,
@@ -87,8 +89,8 @@ export class NotificationService {
     comment: { authorId: string | null; authorName: string | null },
     actorUserId: string,
     excludeUserIds: string[] = [],
-  ): void {
-    void this.notifyProjectAudience({
+  ): Promise<void> {
+    return this.notifyProjectAudience({
       type: NotificationType.COMMENT_CREATED,
       projectId: pin.projectId,
       pinId: pin.id,
@@ -99,14 +101,14 @@ export class NotificationService {
     });
   }
 
-  dispatchMentioned(
+  async dispatchMentioned(
     pin: { id: string; projectId: string },
     actor: DisplayActor,
     mentionedUserIds: string[],
     actorUserId: string,
-  ): void {
+  ): Promise<void> {
     if (mentionedUserIds.length === 0) return;
-    void this.createAndEmit({
+    await this.createAndEmit({
       type: NotificationType.MENTIONED,
       projectId: pin.projectId,
       pinId: pin.id,
@@ -117,13 +119,13 @@ export class NotificationService {
     });
   }
 
-  dispatchAiResult(
+  async dispatchAiResult(
     pin: { id: string; projectId: string },
     recipientUserId: string | null,
     ok: boolean,
-  ): void {
+  ): Promise<void> {
     if (!recipientUserId) return;
-    void this.createAndEmit({
+    await this.createAndEmit({
       type: ok ? NotificationType.AI_DONE : NotificationType.AI_FAILED,
       projectId: pin.projectId,
       pinId: pin.id,
@@ -136,13 +138,17 @@ export class NotificationService {
 
   private async notifyProjectAudience(notification: ProjectAudienceNotification): Promise<void> {
     const { excludedUserIds, extraRecipientIds = [], ...event } = notification;
-    const recipientIds = await this.notificationRepository.findRecipientUserIds(event.projectId);
-    const excluded = new Set(excludedUserIds);
-    await this.createAndEmit({
-      ...event,
-      recipientUserIds: [...recipientIds, ...extraRecipientIds].filter((id) => !excluded.has(id)),
-      shouldEmailOffline: false,
-    });
+    try {
+      const recipientIds = await this.notificationRepository.findRecipientUserIds(event.projectId);
+      const excluded = new Set(excludedUserIds);
+      await this.createAndEmit({
+        ...event,
+        recipientUserIds: [...recipientIds, ...extraRecipientIds].filter((id) => !excluded.has(id)),
+        shouldEmailOffline: false,
+      });
+    } catch (error) {
+      this.logger.error(`Failed to resolve ${event.type} recipients for project ${event.projectId}`, error);
+    }
   }
 
   private async createAndEmit(delivery: NotificationDelivery): Promise<void> {
@@ -158,7 +164,7 @@ export class NotificationService {
         actorId: displayActor.authorId,
         actorName: displayActor.authorName,
       });
-      this.realtime.emitNotificationCreated(notifications);
+      await this.realtime.emitNotificationCreated(notifications);
       if (shouldEmailOffline) await this.emailOfflineRecipients(notifications);
     } catch (error) {
       this.logger.error(`Failed to dispatch ${type} notification for project ${projectId}`, error);
@@ -174,7 +180,7 @@ export class NotificationService {
       try {
         const email = emailByUserId.get(notification.userId);
         if (!email) continue;
-        if (await this.realtime.isUserOnline(notification.userId)) continue;
+        if (await this.activityService.isUserOnline(notification.userId)) continue;
         await this.emailService.sendMentionNotification({
           email,
           actorName: notification.actorName ?? notification.actor?.name ?? UNKNOWN_ACTOR_NAME,

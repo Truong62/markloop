@@ -106,7 +106,7 @@ export class ApiKeyService {
       projectId: body.scope === ApiKeyScope.PROJECT ? body.projectId : undefined,
       ownerId,
     });
-    this.activityService.log(ownerId, 'apikey.create', {
+    await this.activityService.log(ownerId, 'apikey.create', {
       targetType: 'apikey',
       targetId: created.id,
       metadata: { scope: body.scope },
@@ -194,14 +194,14 @@ export class ApiKeyService {
     if (!raw) throw InvalidApiKeyException;
     const key = await this.apiKeyRepository.findByHash(this.hashKey(raw));
     if (!key || !key.ownerId) throw InvalidApiKeyException;
-    void this.apiKeyRepository.touch(key.id).catch((error) => {
+    await this.apiKeyRepository.touch(key.id).catch((error) => {
       this.logger.debug(`Failed to record last use of API key ${key.id}: ${String(error)}`);
     });
     return { keyId: key.id, ownerId: key.ownerId, scope: key.scope, projectId: key.projectId };
   }
 
-  recordUsage(keyId: string, bytes: number): void {
-    void this.apiKeyRepository.recordUsage(keyId, bytes).catch((error) => {
+  async recordUsage(keyId: string, bytes: number): Promise<void> {
+    await this.apiKeyRepository.recordUsage(keyId, bytes).catch((error) => {
       this.logger.debug(`Failed to record usage of API key ${keyId}: ${String(error)}`);
     });
   }

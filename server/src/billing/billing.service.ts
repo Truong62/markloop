@@ -233,7 +233,9 @@ export class BillingService {
     const fromTier = sub.tier;
     const direction =
       PLAN_DEFINITIONS[tier].priceMonthly > PLAN_DEFINITIONS[fromTier].priceMonthly ? 'upgrade' : 'downgrade';
-    this.activityService.log(userId, `subscription.${direction}`, { metadata: { from: fromTier, to: tier } });
+    await this.activityService.log(userId, `subscription.${direction}`, {
+      metadata: { from: fromTier, to: tier },
+    });
     this.invalidateRevenueCache();
   }
 

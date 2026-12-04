@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-argument */
 jest.mock('uuid', () => ({ v4: () => 'test-uuid' }));
 
-import { AiStatus, PinStatus } from 'src/shared/constants/pin.constants';
+import { AI_QUEUED_SWEEP_DELAY_MS, AiStatus, PinStatus } from 'src/shared/constants/pin.constants';
 import { AccessService, EffectiveRole } from 'src/shared/service/access.service';
 import { keyToPublicUrl } from 'src/storage/object-url';
 import {
@@ -102,6 +102,8 @@ const makeComment = (overrides: Record<string, unknown> = {}) => ({
 
 describe('PinService', () => {
   let events: string[];
+  let transactionPinData: Record<string, unknown>;
+  let eventBeforeSweep: string | undefined;
   let transactionClient: any;
   let prisma: any;
   let accessService: any;
@@ -111,6 +113,7 @@ describe('PinService', () => {
   let planService: any;
   let activityService: any;
   let storageService: any;
+  let aiSweepScheduler: any;
   let service: PinService;
 
   const record = (event: string) => () => {
@@ -124,11 +127,14 @@ describe('PinService', () => {
 
   beforeEach(() => {
     events = [];
+    transactionPinData = {};
+    eventBeforeSweep = undefined;
     transactionClient = {
       pin: {
         update: jest.fn(({ where, data }) => {
           events.push('tx.pin.update');
-          return Promise.resolve(makePin({ id: where.id, ...data }));
+          transactionPinData = { ...transactionPinData, ...data };
+          return Promise.resolve(makePin({ id: where.id, ...transactionPinData }));
         }),
       },
       pinComment: {
@@ -173,6 +179,12 @@ describe('PinService', () => {
     planService = { assertCanUseAiFix: jest.fn().mockResolvedValue(undefined) };
     activityService = { log: jest.fn(record('activity')) };
     storageService = { deleteByPublicUrl: jest.fn().mockResolvedValue(undefined) };
+    aiSweepScheduler = {
+      scheduleSweep: jest.fn(() => {
+        eventBeforeSweep = events.at(-1);
+        return Promise.resolve();
+      }),
+    };
     service = new PinService(
       new PinRepository(prisma),
       accessService,
@@ -182,6 +194,7 @@ describe('PinService', () => {
       planService,
       activityService,
       storageService,
+      aiSweepScheduler,
     );
   });
 
@@ -373,7 +386,17 @@ describe('PinService', () => {
         aiStatusNote: null,
         aiStatusAt: expect.any(Date),
       });
+      expect(aiSweepScheduler.scheduleSweep).toHaveBeenCalledWith(AI_QUEUED_SWEEP_DELAY_MS);
       expect(realtime.emitPinStatus).toHaveBeenCalledWith(PROJECT_ID, updated);
+    });
+
+    it('schedules no sweep when the reviewer gives up on the AI fix', async () => {
+      givenPin();
+      givenAccess(EffectiveRole.EDITOR);
+
+      await service.setAiStatus(PIN_ID, EDITOR_ID, { status: AiStatus.FAILED });
+
+      expect(aiSweepScheduler.scheduleSweep).not.toHaveBeenCalled();
     });
   });
 
@@ -394,6 +417,7 @@ describe('PinService', () => {
         autoFix: null,
       });
       expect(planService.assertCanUseAiFix).not.toHaveBeenCalled();
+      expect(aiSweepScheduler.scheduleSweep).not.toHaveBeenCalled();
       expect(realtime.emitPinCreated).toHaveBeenCalledWith(PROJECT_ID, pin);
       expect(notificationService.dispatchPinCreated).toHaveBeenCalledWith(pin, AUTHOR_ID, []);
       expect(notificationService.dispatchMentioned).toHaveBeenCalledWith(pin, pin, [], AUTHOR_ID);
@@ -431,6 +455,7 @@ describe('PinService', () => {
         mentions: [MEMBER_MENTION, AGENT_MENTION],
       });
       expect(planService.assertCanUseAiFix).toHaveBeenCalledWith(PROJECT_ID);
+      expect(aiSweepScheduler.scheduleSweep).toHaveBeenCalledWith(AI_QUEUED_SWEEP_DELAY_MS);
       expect(notificationService.dispatchPinCreated).toHaveBeenCalledWith(pin, EDITOR_ID, [MEMBER_ID]);
       expect(notificationService.dispatchMentioned).toHaveBeenCalledWith(pin, pin, [MEMBER_ID], EDITOR_ID);
     });
@@ -535,6 +560,15 @@ describe('PinService', () => {
           PROJECT_ID,
           expect.objectContaining(expectedPinUpdates.at(-1)),
         );
+      }
+      const isQueuedForAgent = expectedPinUpdates.some(
+        (update) => 'aiStatus' in update && update.aiStatus === AiStatus.QUEUED,
+      );
+      if (isQueuedForAgent) {
+        expect(aiSweepScheduler.scheduleSweep).toHaveBeenCalledWith(AI_QUEUED_SWEEP_DELAY_MS);
+        expect(eventBeforeSweep).toBe('tx:commit');
+      } else {
+        expect(aiSweepScheduler.scheduleSweep).not.toHaveBeenCalled();
       }
       expect(realtime.emitCommentCreated).toHaveBeenCalledWith(PROJECT_ID, comment);
       expect(notificationService.dispatchCommentCreated).toHaveBeenCalledWith(

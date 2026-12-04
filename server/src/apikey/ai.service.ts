@@ -46,7 +46,7 @@ export class AiService {
   async listFeedback(projectId: string, ctx: ApiKeyContext) {
     await this.authorizeProject(projectId, ctx);
     const pins = await this.pinRepository.findManyByProject(projectId);
-    this.apiKeyService.recordUsage(ctx.keyId, JSON.stringify(pins).length);
+    await this.apiKeyService.recordUsage(ctx.keyId, JSON.stringify(pins).length);
     return { data: pins };
   }
 
@@ -68,7 +68,7 @@ export class AiService {
       autoApprove: project.autoApprove ? { reviewedById: null } : undefined,
     });
     await this.planService.recordAiFix(projectId);
-    this.apiKeyService.recordUsage(ctx.keyId, Buffer.byteLength(body.html));
+    await this.apiKeyService.recordUsage(ctx.keyId, Buffer.byteLength(body.html));
     return version;
   }
 
@@ -76,11 +76,11 @@ export class AiService {
     const pin = await this.pinRepository.findById(pinId);
     if (!pin) throw PinNotFoundException;
     await this.authorizeProject(pin.projectId, ctx);
-    this.apiKeyService.recordUsage(ctx.keyId, 0);
+    await this.apiKeyService.recordUsage(ctx.keyId, 0);
     if (pin.status === PinStatus.VERIFIED) return pin;
     const updated = await this.pinRepository.updateStatus(pinId, PinStatus.APPLIED);
-    this.realtime.emitPinStatus(updated.projectId, updated);
-    this.activityService.log(ctx.ownerId, 'ai.fix.applied', {
+    await this.realtime.emitPinStatus(updated.projectId, updated);
+    await this.activityService.log(ctx.ownerId, 'ai.fix.applied', {
       targetType: 'pin',
       targetId: pinId,
       metadata: { projectId: updated.projectId },

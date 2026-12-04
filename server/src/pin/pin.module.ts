@@ -11,5 +11,6 @@ import { PinService } from './pin.service';
   imports: [RealtimeModule, NotificationModule, ApiKeyModule],
   controllers: [PinController],
   providers: [PinService, PinRepository, AiWatchdogService],
+  exports: [AiWatchdogService],
 })
 export class PinModule {}

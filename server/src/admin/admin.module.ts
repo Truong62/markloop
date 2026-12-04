@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { RealtimeModule } from 'src/realtime/realtime.module';
 import { WorkspaceRepository } from 'src/workspace/workspace.repo';
 import { AdminActivityController } from './admin-activity.controller';
 import { AdminActivityRepo } from './admin-activity.repo';
@@ -31,7 +30,6 @@ import { AdminWorkspaceService } from './admin-workspace.service';
 import { AuditService } from './audit.service';
 
 @Module({
-  imports: [RealtimeModule],
   controllers: [
     AdminStatsController,
     AdminUserController,

@@ -134,7 +134,7 @@ export class AuthService {
       this.otpService.consume(otp.id),
     ]);
 
-    this.activityService.log(user.id, 'auth.register', { ip: body.ip, userAgent: body.userAgent });
+    await this.activityService.log(user.id, 'auth.register', { ip: body.ip, userAgent: body.userAgent });
 
     return this.sessionService.createSession({ user, ...body });
   }
@@ -401,9 +401,9 @@ export class AuthService {
 
     // Every call (not just completion) is logged — step + answers as metadata builds the
     // view/drop-off funnel and captures role/teamSize/goal/tool answers for user profiling.
-    this.activityService.log(userId, 'onboarding.step', { metadata: body });
+    await this.activityService.log(userId, 'onboarding.step', { metadata: body });
     if (isFirstCompletion) {
-      this.activityService.log(userId, 'onboarding.completed');
+      await this.activityService.log(userId, 'onboarding.completed');
     }
 
     return { onboarding: updated.onboarding, onboardingCompletedAt: updated.onboardingCompletedAt };

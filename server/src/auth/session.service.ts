@@ -75,7 +75,7 @@ export class SessionService {
       roleName: args.user.role.name,
     });
 
-    this.activityService.log(args.user.id, 'auth.login', {
+    await this.activityService.log(args.user.id, 'auth.login', {
       ip: args.ip,
       userAgent: args.userAgent,
     });

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { RealtimeGateway } from 'src/realtime/realtime.gateway';
+import { ActivityService } from 'src/activity/activity.service';
 import { InMemoryCacheService } from 'src/shared/service/in-memory-cache.service';
 import { AdminStatsRepo } from './admin-stats.repo';
 
@@ -11,15 +11,15 @@ export class AdminStatsService {
   constructor(
     private readonly adminStatsRepo: AdminStatsRepo,
     private readonly cache: InMemoryCacheService,
-    private readonly realtimeGateway: RealtimeGateway,
+    private readonly activityService: ActivityService,
   ) {}
 
   getStats() {
     return this.cache.getOrSet(STATS_CACHE_KEY, STATS_TTL_MS, () => this.computeStats());
   }
 
-  getPresence() {
-    const userIds = this.realtimeGateway.getOnlineUserIds();
+  async getPresence() {
+    const userIds = await this.activityService.getOnlineUserIds();
     return { online: userIds.length, userIds };
   }
 

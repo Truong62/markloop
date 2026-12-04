@@ -270,7 +270,7 @@ export class ProjectService {
       workspaceId: body.workspaceId ?? null,
       ownerId: userId,
     });
-    this.activityService.log(userId, 'project.create', {
+    await this.activityService.log(userId, 'project.create', {
       targetType: 'project',
       targetId: project.id,
       metadata: { workspaceId: body.workspaceId ?? null },

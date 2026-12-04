@@ -5,8 +5,14 @@ import { ApiKeyService } from 'src/apikey/apikey.service';
 import { PlanService } from 'src/billing/plan.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { RealtimeGateway } from 'src/realtime/realtime.gateway';
-import { AiStatus, ANONYMOUS_AUTHOR_NAME, PinStatus } from 'src/shared/constants/pin.constants';
+import {
+  AI_QUEUED_SWEEP_DELAY_MS,
+  AiStatus,
+  ANONYMOUS_AUTHOR_NAME,
+  PinStatus,
+} from 'src/shared/constants/pin.constants';
 import { AccessService, type ProjectAccess } from 'src/shared/service/access.service';
+import { AiSweepScheduler } from 'src/shared/service/ai-sweep-scheduler.service';
 import { keyToPublicUrl, ownedFeedbackImageKeys } from 'src/storage/object-url';
 import { StorageService } from 'src/storage/storage.service';
 import {
@@ -89,16 +95,20 @@ export class PinService {
     private readonly planService: PlanService,
     private readonly activityService: ActivityService,
     private readonly storageService: StorageService,
+    private readonly aiSweepScheduler: AiSweepScheduler,
   ) {}
 
-  private cleanupStoredImages(records: { imageUrl: string | null; authorId: string | null }[]): void {
-    for (const record of records) {
-      for (const key of ownedFeedbackImageKeys(record.imageUrl, record.authorId)) {
-        void this.storageService.deleteByPublicUrl(keyToPublicUrl(key)!).catch((error) => {
+  private async cleanupStoredImages(
+    records: { imageUrl: string | null; authorId: string | null }[],
+  ): Promise<void> {
+    const keys = records.flatMap((record) => ownedFeedbackImageKeys(record.imageUrl, record.authorId));
+    await Promise.all(
+      keys.map((key) =>
+        this.storageService.deleteByPublicUrl(keyToPublicUrl(key)!).catch((error) => {
           this.logger.debug(`Failed to delete stored object ${key}: ${String(error)}`);
-        });
-      }
-    }
+        }),
+      ),
+    );
   }
 
   private async resolveMentions(
@@ -199,10 +209,11 @@ export class PinService {
         ? { autoFix: true, aiStatus: AiStatus.QUEUED, aiStatusAt: new Date(), aiRequestedById: userId }
         : {}),
     });
-    this.realtime.emitPinCreated(projectId, pin);
-    this.notificationService.dispatchPinCreated(pin, userId, resolvedMentions.mentionedUserIds);
-    this.notificationService.dispatchMentioned(pin, pin, resolvedMentions.mentionedUserIds, userId);
-    this.activityService.log(userId, 'pin.create', {
+    if (resolvedMentions.isAgentTagged) await this.aiSweepScheduler.scheduleSweep(AI_QUEUED_SWEEP_DELAY_MS);
+    await this.realtime.emitPinCreated(projectId, pin);
+    await this.notificationService.dispatchPinCreated(pin, userId, resolvedMentions.mentionedUserIds);
+    await this.notificationService.dispatchMentioned(pin, pin, resolvedMentions.mentionedUserIds, userId);
+    await this.activityService.log(userId, 'pin.create', {
       targetType: 'pin',
       targetId: pin.id,
       metadata: { projectId },
@@ -216,7 +227,7 @@ export class PinService {
     if (!this.canSetStatus(status, pin, access, isAuthor)) throw PinForbiddenException;
 
     const updated = await this.pinRepository.updateStatus(pinId, status);
-    this.realtime.emitPinStatus(updated.projectId, updated);
+    await this.realtime.emitPinStatus(updated.projectId, updated);
     return updated;
   }
 
@@ -227,7 +238,8 @@ export class PinService {
     if (body.status === AiStatus.QUEUED) await this.planService.assertCanUseAiFix(pin.projectId);
 
     const updated = await this.pinRepository.setAiStatus(pinId, body.status, body.note ?? null);
-    this.realtime.emitPinStatus(updated.projectId, updated);
+    if (body.status === AiStatus.QUEUED) await this.aiSweepScheduler.scheduleSweep(AI_QUEUED_SWEEP_DELAY_MS);
+    await this.realtime.emitPinStatus(updated.projectId, updated);
     return updated;
   }
 
@@ -236,7 +248,7 @@ export class PinService {
     this.assertAuthorOrOwner(isAuthor, access);
 
     const updated = await this.pinRepository.updateText(pinId, text);
-    this.realtime.emitPinStatus(updated.projectId, updated);
+    await this.realtime.emitPinStatus(updated.projectId, updated);
     return updated;
   }
 
@@ -246,7 +258,7 @@ export class PinService {
 
     const uniqueTags = [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))];
     const updated = await this.pinRepository.setIntentTags(pinId, uniqueTags);
-    this.realtime.emitPinStatus(updated.projectId, updated);
+    await this.realtime.emitPinStatus(updated.projectId, updated);
     return updated;
   }
 
@@ -255,8 +267,12 @@ export class PinService {
     if (!this.accessService.isOwner(access)) throw PinForbiddenException;
 
     await this.pinRepository.delete(pinId);
-    this.cleanupStoredImages([pin, { imageUrl: pin.snapshotUrl, authorId: pin.authorId }, ...pin.comments]);
-    this.realtime.emitPinDeleted(pin.projectId, pinId);
+    await this.cleanupStoredImages([
+      pin,
+      { imageUrl: pin.snapshotUrl, authorId: pin.authorId },
+      ...pin.comments,
+    ]);
+    await this.realtime.emitPinDeleted(pin.projectId, pinId);
     return { message: 'Pin deleted' };
   }
 
@@ -295,7 +311,10 @@ export class PinService {
       return { comment: createdComment, updatedPin: pinAfterComment };
     });
 
-    this.announceComment(pin, comment, updatedPin, resolvedMentions.mentionedUserIds, userId);
+    if (updatedPin?.aiStatus === AiStatus.QUEUED) {
+      await this.aiSweepScheduler.scheduleSweep(AI_QUEUED_SWEEP_DELAY_MS);
+    }
+    await this.announceComment(pin, comment, updatedPin, resolvedMentions.mentionedUserIds, userId);
     return comment;
   }
 
@@ -319,18 +338,18 @@ export class PinService {
     return null;
   }
 
-  private announceComment(
+  private async announceComment(
     pin: PinWithComments,
     comment: PinCommentWithAuthor,
     updatedPin: PinWithComments | null,
     mentionedUserIds: string[],
     userId: string,
-  ): void {
-    this.realtime.emitCommentCreated(pin.projectId, comment);
-    if (updatedPin) this.realtime.emitPinStatus(updatedPin.projectId, updatedPin);
-    this.notificationService.dispatchCommentCreated(pin, comment, userId, mentionedUserIds);
-    this.notificationService.dispatchMentioned(pin, comment, mentionedUserIds, userId);
-    this.activityService.log(userId, 'comment.create', {
+  ): Promise<void> {
+    await this.realtime.emitCommentCreated(pin.projectId, comment);
+    if (updatedPin) await this.realtime.emitPinStatus(updatedPin.projectId, updatedPin);
+    await this.notificationService.dispatchCommentCreated(pin, comment, userId, mentionedUserIds);
+    await this.notificationService.dispatchMentioned(pin, comment, mentionedUserIds, userId);
+    await this.activityService.log(userId, 'comment.create', {
       targetType: 'pin',
       targetId: pin.id,
       metadata: { projectId: pin.projectId, commentId: comment.id },
@@ -354,7 +373,7 @@ export class PinService {
   async deleteComment(commentId: string, userId: string) {
     const comment = await this.getCommentForWrite(commentId, userId);
     await this.pinRepository.deleteComment(commentId);
-    this.cleanupStoredImages([comment]);
+    await this.cleanupStoredImages([comment]);
     return { message: 'Comment deleted' };
   }
 }

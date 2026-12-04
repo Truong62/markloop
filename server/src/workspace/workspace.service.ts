@@ -76,7 +76,7 @@ export class WorkspaceService {
       description: body.description,
       ownerId: userId,
     });
-    this.activityService.log(userId, 'workspace.create', {
+    await this.activityService.log(userId, 'workspace.create', {
       targetType: 'workspace',
       targetId: workspace.id,
     });
@@ -167,7 +167,7 @@ export class WorkspaceService {
 
     const updated = await this.workspaceRepository.transferOwnership(id, userId, body.newOwnerUserId);
     if (!updated) throw NewOwnerNotMemberException;
-    this.activityService.log(userId, 'workspace.transfer_ownership', {
+    await this.activityService.log(userId, 'workspace.transfer_ownership', {
       targetType: 'workspace',
       targetId: id,
       metadata: { newOwnerUserId: body.newOwnerUserId },
@@ -183,7 +183,7 @@ export class WorkspaceService {
     if (workspace.ownerId === userId) throw OwnerCannotLeaveWorkspaceException;
 
     await this.workspaceRepository.deleteMember(member.id);
-    this.activityService.log(userId, 'workspace.leave', { targetType: 'workspace', targetId: id });
+    await this.activityService.log(userId, 'workspace.leave', { targetType: 'workspace', targetId: id });
     return { message: 'Left workspace' };
   }
 

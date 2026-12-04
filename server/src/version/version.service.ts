@@ -135,8 +135,8 @@ export class VersionService {
       },
       'reuse' in style ? [htmlUrl] : [htmlUrl, styleRefs.cssUrl, styleRefs.scssUrl],
     );
-    if (version.status === VersionStatus.APPROVED) this.realtimeGateway.emitPrototypeUpdated(projectId);
-    this.activityService.log(userId, 'version.create', {
+    if (version.status === VersionStatus.APPROVED) await this.realtimeGateway.emitPrototypeUpdated(projectId);
+    await this.activityService.log(userId, 'version.create', {
       targetType: 'version',
       targetId: version.id,
       metadata: { projectId },
@@ -208,9 +208,8 @@ export class VersionService {
       reviewNote: body.note,
     });
     if (!approved) throw VersionNotInReviewException;
-    // Approval publishes the version live (project.prototypeUrl updated) → reload open iframes.
-    this.realtimeGateway.emitPrototypeUpdated(approved.projectId);
-    this.activityService.log(userId, 'version.approve', {
+    await this.realtimeGateway.emitPrototypeUpdated(approved.projectId);
+    await this.activityService.log(userId, 'version.approve', {
       targetType: 'version',
       targetId: versionId,
       metadata: { projectId: approved.projectId },
@@ -226,7 +225,7 @@ export class VersionService {
       reviewNote: body.note,
     });
     if (!denied) throw VersionNotInReviewException;
-    this.activityService.log(userId, 'version.deny', {
+    await this.activityService.log(userId, 'version.deny', {
       targetType: 'version',
       targetId: versionId,
       metadata: { projectId: denied.projectId },
