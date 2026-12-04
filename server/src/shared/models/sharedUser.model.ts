@@ -1,6 +1,6 @@
+import { UserStatus } from 'generated/prisma/client';
 import z from 'zod';
 import { keyToPublicUrl } from '../../storage/object-url';
-import { UserStatus } from '../constants/auth.constants';
 
 const OnboardingRoleEnum = z.enum(['product', 'design', 'engineering', 'founder', 'other']);
 const OnboardingGoalEnum = z.enum(['team-feedback', 'ai-autofix', 'client-review', 'exploring']);

@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Ip,
+  Logger,
   Patch,
   Post,
   Query,
@@ -59,14 +60,30 @@ import {
 import { LoginResSchema } from './auth.model';
 import { AuthService } from './auth.service';
 import { GoogleService } from './google.service';
+import { SessionService } from './session.service';
+
+const STRICT_THROTTLE = { default: { ttl: 60_000, limit: 5 } };
+const VERIFY_THROTTLE = { default: { ttl: 60_000, limit: 10 } };
 
 @UseGuards(ThrottlerGuard)
 @Controller('auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(
     private readonly authService: AuthService,
     private readonly googleService: GoogleService,
+    private readonly sessionService: SessionService,
   ) {}
+
+  private moveRefreshTokenToCookie<T extends { refreshToken: string }>(
+    res: Response,
+    result: T,
+  ): Omit<T, 'refreshToken'> {
+    const { refreshToken, ...body } = result;
+    setRefreshCookie(res, refreshToken);
+    return body;
+  }
 
   @Get('me')
   @ZodSerializerDto(GetMeResDTO)
@@ -77,7 +94,7 @@ export class AuthController {
   @Post('register')
   @isPublish()
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(OtpRequiredResDTO)
   register(@Body() body: RegisterBodyDTO, @Origin() origin: string) {
     return this.authService.register({ ...body, origin });
@@ -86,7 +103,7 @@ export class AuthController {
   @Post('register/verify')
   @isPublish()
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @Throttle(VERIFY_THROTTLE)
   @ZodSerializerDto(AuthSuccessResDTO)
   async verifyRegister(
     @Body() body: VerifyOtpBodyDTO,
@@ -94,15 +111,14 @@ export class AuthController {
     @Ip() ip: string,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { refreshToken, ...result } = await this.authService.verifyRegister({ ...body, userAgent, ip });
-    setRefreshCookie(res, refreshToken);
-    return result;
+    const session = await this.authService.verifyRegister({ ...body, userAgent, ip });
+    return this.moveRefreshTokenToCookie(res, session);
   }
 
   @Post('login')
   @isPublish()
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @Throttle(VERIFY_THROTTLE)
   @ZodSerializerDto(LoginResSchema)
   async login(
     @Body() body: LoginBodyDTO,
@@ -112,18 +128,14 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.authService.login({ ...body, userAgent, ip, origin });
-    if (result.status === 'success') {
-      const { refreshToken, ...session } = result;
-      setRefreshCookie(res, refreshToken);
-      return session;
-    }
-    return result;
+    if (result.status !== 'success') return result;
+    return this.moveRefreshTokenToCookie(res, result);
   }
 
   @Post('login/verify')
   @isPublish()
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @Throttle(VERIFY_THROTTLE)
   @ZodSerializerDto(AuthSuccessResDTO)
   async verifyLogin(
     @Body() body: VerifyOtpBodyDTO,
@@ -132,20 +144,14 @@ export class AuthController {
     @Origin() origin: string,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { refreshToken, ...result } = await this.authService.verifyLogin({
-      ...body,
-      userAgent,
-      ip,
-      origin,
-    });
-    setRefreshCookie(res, refreshToken);
-    return result;
+    const session = await this.authService.verifyLogin({ ...body, userAgent, ip, origin });
+    return this.moveRefreshTokenToCookie(res, session);
   }
 
   @Post('otp/resend')
   @isPublish()
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(OtpRequiredResDTO)
   resendOtp(@Body() body: ResendOtpBodyDTO) {
     return this.authService.resendOtp(body);
@@ -154,7 +160,7 @@ export class AuthController {
   @Post('forgot-password')
   @isPublish()
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(OtpRequiredResDTO)
   forgotPassword(@Body() body: ForgotPasswordBodyDTO, @Origin() origin: string) {
     return this.authService.forgotPassword({ ...body, origin });
@@ -163,7 +169,7 @@ export class AuthController {
   @Post('forgot-password/verify')
   @isPublish()
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @Throttle(VERIFY_THROTTLE)
   @ZodSerializerDto(ForgotPasswordVerifiedResDTO)
   verifyForgotPassword(@Body() body: VerifyForgotPasswordBodyDTO) {
     return this.authService.verifyForgotPassword(body);
@@ -172,7 +178,7 @@ export class AuthController {
   @Post('forgot-password/reset')
   @isPublish()
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(AuthSuccessResDTO)
   async resetPassword(
     @Body() body: ResetPasswordBodyDTO,
@@ -180,9 +186,8 @@ export class AuthController {
     @Ip() ip: string,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { refreshToken, ...result } = await this.authService.resetPassword({ ...body, userAgent, ip });
-    setRefreshCookie(res, refreshToken);
-    return result;
+    const session = await this.authService.resetPassword({ ...body, userAgent, ip });
+    return this.moveRefreshTokenToCookie(res, session);
   }
 
   @Post('refresh-token')
@@ -190,25 +195,22 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ZodSerializerDto(RefreshTokenResDTO)
   async refreshToken(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const cookie = readRefreshCookie(req);
+    const refreshToken = readRefreshCookie(req);
+    if (!refreshToken) throw new BadRequestException('Missing refresh token cookie');
 
-    if (!cookie) throw new BadRequestException('Missing refresh token cookie');
-
-    const tokens = await this.authService.refreshTokens(cookie);
-    setRefreshCookie(res, tokens.refreshToken);
-
-    return { accessToken: tokens.accessToken, user: tokens.user };
+    const tokens = await this.sessionService.refreshTokens(refreshToken);
+    return this.moveRefreshTokenToCookie(res, tokens);
   }
 
   @Post('logout')
   @ZodSerializerDto(MessageResDTO)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const cookie = readRefreshCookie(req);
+    const refreshToken = readRefreshCookie(req);
     clearRefreshCookie(res);
 
-    if (!cookie) return { message: 'Logout successful' };
+    if (!refreshToken) return { message: 'Logout successful' };
 
-    return this.authService.logout(cookie);
+    return this.sessionService.logout(refreshToken);
   }
 
   @Get('google')
@@ -239,7 +241,8 @@ export class AuthController {
       clearOauthStateCookie(res);
       setRefreshCookie(res, refreshToken);
       return res.redirect(envConfig.FRONTEND_URL);
-    } catch {
+    } catch (error) {
+      this.logger.warn(`Google sign-in failed: ${String(error)}`);
       clearOauthStateCookie(res);
       return res.redirect(`${envConfig.FRONTEND_URL}/auth/error`);
     }
@@ -258,7 +261,7 @@ export class AuthController {
   }
 
   @Post('change-password')
-  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(MessageResDTO)
   changePassword(
     @Body() body: ChangePasswordBodyDTO,
@@ -280,21 +283,21 @@ export class AuthController {
   }
 
   @Post('2fa/confirm')
-  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(RecoveryCodesResDTO)
   confirmTwoFA(@Body() body: TwoFactorConfirmBodyDTO, @ActiveUser('userId') userId: string) {
     return this.authService.confirmTwoFactorAuth({ ...body, userId });
   }
 
   @Post('2fa/disable')
-  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(MessageResDTO)
   disableTwoFA(@Body() body: DisableTwoFactorBodyDTO, @ActiveUser('userId') userId: string) {
-    return this.authService.disableTwoFA({ ...body, userId });
+    return this.authService.disableTwoFactorAuth({ ...body, userId });
   }
 
   @Post('2fa/recovery-codes/regenerate')
-  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(RecoveryCodesResDTO)
   regenerateRecoveryCodes(
     @Body() body: RegenerateRecoveryCodesBodyDTO,

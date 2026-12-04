@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash } from 'crypto';
+import { UserStatus } from 'generated/prisma/client';
 import type { StringValue } from 'ms';
 import { v4 as uuidv4 } from 'uuid';
 import envConfig from '../config';
-import { UserStatus } from '../constants/auth.constants';
 import { SharedUserRepository } from '../repository/sharedUser.repo';
 import type {
   AccessTokenPayload,
@@ -25,7 +25,7 @@ export class TokenService {
       { ...payload, uuid: uuidv4() },
       {
         secret: envConfig.ACCESS_TOKEN_SECRET,
-        expiresIn: expiresIn ?? (envConfig.ACCESS_TOKEN_EXPIRES_IN as StringValue),
+        expiresIn: expiresIn ?? envConfig.ACCESS_TOKEN_EXPIRES_IN,
         algorithm: 'HS256',
       },
     );
@@ -36,13 +36,13 @@ export class TokenService {
       { ...payload, uuid: uuidv4() },
       {
         secret: envConfig.REFRESH_TOKEN_SECRET,
-        expiresIn: envConfig.REFRESH_TOKEN_EXPIRES_IN as StringValue,
+        expiresIn: envConfig.REFRESH_TOKEN_EXPIRES_IN,
         algorithm: 'HS256',
       },
     );
   }
 
-  verifyAccessToken(token: string): Promise<AccessTokenPayload> {
+  private verifyAccessToken(token: string): Promise<AccessTokenPayload> {
     return this.jwtService.verifyAsync<AccessTokenPayload>(token, {
       secret: envConfig.ACCESS_TOKEN_SECRET,
       algorithms: ['HS256'],

@@ -10,13 +10,16 @@ export const PasswordSchema = z
   .regex(/[A-Z]/, 'Password must contain an uppercase letter')
   .regex(/[^a-zA-Z0-9]/, 'Password must contain a special character');
 
-export const SafeUserSchema = UserSchema.omit({
+export const USER_SECRET_FIELDS = {
   password: true,
   totpSecret: true,
   passwordChangedAt: true,
-  // Never expose recovery-code hashes to clients.
   recoveryCodes: true,
-});
+} as const;
+
+export type UserSecretField = keyof typeof USER_SECRET_FIELDS;
+
+export const SafeUserSchema = UserSchema.omit(USER_SECRET_FIELDS);
 
 export const OtpRequiredResponseSchema = z.object({
   status: z.literal('require_otp'),
@@ -199,11 +202,6 @@ export const RecoveryCodesResponseSchema = z.object({
   recoveryCodes: z.array(z.string()),
 });
 
-export const GoogleCallbackQuerySchema = z.object({
-  code: z.string(),
-  state: z.string().optional(),
-});
-
 export type RegisterBodyType = z.infer<typeof RegisterBodySchema>;
 export type VerifyOtpBodyType = z.infer<typeof VerifyOtpBodySchema>;
 export type LoginBodyType = z.infer<typeof LoginBodySchema>;
@@ -221,5 +219,3 @@ export type RegenerateRecoveryCodesBodyType = z.infer<typeof RegenerateRecoveryC
 export type RecoveryCodesResponseType = z.infer<typeof RecoveryCodesResponseSchema>;
 export type OtpRequiredResponseType = z.infer<typeof OtpRequiredResponseSchema>;
 export type TotpRequiredResponseType = z.infer<typeof TotpRequiredResponseSchema>;
-export type AuthSuccessResponseType = z.infer<typeof AuthSuccessResponseSchema>;
-export type SafeUserType = z.infer<typeof SafeUserSchema>;

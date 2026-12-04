@@ -5,9 +5,10 @@ import { AuthService } from './auth.service';
 import { GoogleService } from './google.service';
 import { OtpService } from './otp.service';
 import { RolesService } from './roles.service';
+import { SessionService } from './session.service';
 
 @Module({
   controllers: [AuthController],
-  providers: [AuthService, AuthRepository, RolesService, GoogleService, OtpService],
+  providers: [AuthService, SessionService, AuthRepository, RolesService, GoogleService, OtpService],
 })
 export class AuthModule {}

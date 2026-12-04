@@ -1,6 +1,28 @@
-import { HttpException, HttpStatus, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  NotFoundException,
+  UnauthorizedException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 
 export const UserNotFoundException = new NotFoundException('User not found');
+
+export const UserIdNotFoundException = new UnprocessableEntityException([
+  { message: 'User not found', path: 'userId' },
+]);
+
+export const AccountBlockedException = new UnauthorizedException('Account is blocked');
+
+export const RefreshTokenNotFoundException = new UnauthorizedException('Refresh token not found');
+
+export const RefreshTokenReuseDetectedException = new UnauthorizedException('Refresh token reuse detected');
+
+export const InvalidOAuthStateException = new UnauthorizedException('Invalid OAuth state');
+
+export const AdminEmailNotAllowedException = new UnauthorizedException('email error');
+
+export const GoogleEmailUnavailableError = new Error('Failed to retrieve email from Google account');
 
 export const EmailAlreadyExistsException = new UnprocessableEntityException([
   { message: 'Email already exists', path: 'email' },

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { AccessRepository } from '../repository/access.repo';
 
 export const EffectiveRole = {
   NONE: 'NONE',
@@ -9,7 +9,7 @@ export const EffectiveRole = {
 } as const;
 export type EffectiveRole = (typeof EffectiveRole)[keyof typeof EffectiveRole];
 
-const RANK: Record<EffectiveRole, number> = {
+const ROLE_RANK: Record<EffectiveRole, number> = {
   NONE: 0,
   COMMENTER: 1,
   EDITOR: 2,
@@ -25,18 +25,15 @@ export interface ProjectAccess {
 
 @Injectable()
 export class AccessService {
-  constructor(private readonly prismaService: PrismaService) {}
+  constructor(private readonly accessRepository: AccessRepository) {}
 
-  private higher(a: EffectiveRole, b: EffectiveRole): EffectiveRole {
-    return RANK[a] >= RANK[b] ? a : b;
+  private higherRole(current: EffectiveRole, candidate: EffectiveRole): EffectiveRole {
+    return ROLE_RANK[current] >= ROLE_RANK[candidate] ? current : candidate;
   }
 
   async resolve(projectId: string, userId?: string): Promise<ProjectAccess | null> {
     if (!userId) {
-      const project = await this.prismaService.project.findUnique({
-        where: { id: projectId },
-        select: { id: true, visibility: true, ownerId: true },
-      });
+      const project = await this.accessRepository.findProjectForGuest(projectId);
       if (!project) return null;
       return {
         projectId: project.id,
@@ -46,26 +43,17 @@ export class AccessService {
       };
     }
 
-    const project = await this.prismaService.project.findUnique({
-      where: { id: projectId },
-      select: {
-        id: true,
-        visibility: true,
-        ownerId: true,
-        members: { where: { userId }, select: { role: true } },
-        workspace: { select: { members: { where: { userId }, select: { role: true } } } },
-      },
-    });
+    const project = await this.accessRepository.findProjectWithRolesOfUser(projectId, userId);
     if (!project) return null;
 
     let role: EffectiveRole = EffectiveRole.NONE;
     if (project.ownerId === userId) {
       role = EffectiveRole.OWNER;
     } else {
-      const wsRole = project.workspace?.members[0]?.role;
-      if (wsRole) role = this.higher(role, wsRole);
-      const projRole = project.members[0]?.role;
-      if (projRole) role = this.higher(role, projRole);
+      const workspaceRole = project.workspace?.members[0]?.role;
+      if (workspaceRole) role = this.higherRole(role, workspaceRole);
+      const projectRole = project.members[0]?.role;
+      if (projectRole) role = this.higherRole(role, projectRole);
     }
 
     return {
@@ -78,14 +66,7 @@ export class AccessService {
 
   // Users with access to the project (owner + project members + workspace members) — used to validate @mention targets.
   async listMemberUserIds(projectId: string): Promise<Set<string>> {
-    const project = await this.prismaService.project.findUnique({
-      where: { id: projectId },
-      select: {
-        ownerId: true,
-        members: { select: { userId: true } },
-        workspace: { select: { members: { select: { userId: true } } } },
-      },
-    });
+    const project = await this.accessRepository.findProjectWithMemberUserIds(projectId);
     const ids = new Set<string>();
     if (!project) return ids;
     if (project.ownerId) ids.add(project.ownerId);
@@ -95,7 +76,7 @@ export class AccessService {
   }
 
   canView(access: ProjectAccess): boolean {
-    return access.visibility === 'PUBLIC' || RANK[access.role] >= RANK.COMMENTER;
+    return access.visibility === 'PUBLIC' || ROLE_RANK[access.role] >= ROLE_RANK.COMMENTER;
   }
 
   canComment(access: ProjectAccess): boolean {
@@ -103,7 +84,7 @@ export class AccessService {
   }
 
   canEdit(access: ProjectAccess): boolean {
-    return RANK[access.role] >= RANK.EDITOR;
+    return ROLE_RANK[access.role] >= ROLE_RANK.EDITOR;
   }
 
   isOwner(access: ProjectAccess): boolean {
@@ -113,12 +94,12 @@ export class AccessService {
   async resolveOrThrow(
     projectId: string,
     userId: string | undefined,
-    can: (a: ProjectAccess) => boolean,
+    isAllowed: (access: ProjectAccess) => boolean,
     errors: { notFound: unknown; forbidden: unknown },
   ): Promise<ProjectAccess> {
     const access = await this.resolve(projectId, userId);
     if (!access) throw errors.notFound;
-    if (!can(access)) throw errors.forbidden;
+    if (!isAllowed(access)) throw errors.forbidden;
     return access;
   }
 }

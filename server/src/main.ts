@@ -9,6 +9,7 @@ import envConfig from './shared/config';
 
 // Payment webhooks need the raw body to verify signatures (Stripe stripe-signature, Lemon x-signature HMAC).
 const RAW_BODY_PATHS = ['/billing/webhook', '/billing/webhook/lemon'];
+const BODY_SIZE_LIMIT = '12mb';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
@@ -32,7 +33,7 @@ async function bootstrap() {
       frameguard: false,
     }),
   );
-  const jsonParser = json({ limit: '12mb' });
+  const jsonParser = json({ limit: BODY_SIZE_LIMIT });
   const rawParser = raw({ type: 'application/json' });
   for (const path of RAW_BODY_PATHS) app.use(path, rawParser);
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -41,7 +42,7 @@ async function bootstrap() {
     if (RAW_BODY_PATHS.includes(req.path)) return next();
     return jsonParser(req, res, next);
   });
-  app.use(urlencoded({ extended: true, limit: '12mb' }));
+  app.use(urlencoded({ extended: true, limit: BODY_SIZE_LIMIT }));
   app.use(cookieParser());
   app.enableCors({
     origin: [

@@ -1,7 +1,10 @@
 import { config } from 'dotenv';
+import type { StringValue } from 'ms';
 import z from 'zod';
 
 config({ path: '.env' });
+
+const durationSchema = z.string().transform((value) => value as StringValue);
 
 const configSchema = z
   .object({
@@ -38,11 +41,11 @@ const configSchema = z
       .pipe(z.number().int().min(0)),
 
     ACCESS_TOKEN_SECRET: z.string(),
-    ACCESS_TOKEN_EXPIRES_IN: z.string(),
+    ACCESS_TOKEN_EXPIRES_IN: durationSchema,
     REFRESH_TOKEN_SECRET: z.string(),
-    REFRESH_TOKEN_EXPIRES_IN: z.string(),
+    REFRESH_TOKEN_EXPIRES_IN: durationSchema,
 
-    OTP_EXPIRES_IN: z.string(),
+    OTP_EXPIRES_IN: durationSchema,
 
     COOKIE_DOMAIN: z.string().optional(),
     COOKIE_SECURE: z

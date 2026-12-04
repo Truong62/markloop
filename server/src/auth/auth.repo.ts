@@ -58,6 +58,10 @@ export class AuthRepository {
     return this.prismaService.user.update({ where, data });
   }
 
+  findRoleByName(name: string): Promise<Role | null> {
+    return this.prismaService.role.findUnique({ where: { name } });
+  }
+
   createVerificationCode(data: {
     email: string;
     code: string;

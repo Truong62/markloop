@@ -1,17 +1,17 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
-import { PrismaService } from 'src/prisma/prisma.service';
 import { ROLE_NAME } from 'src/shared/constants/role.constants';
+import { AuthRepository } from './auth.repo';
 
 @Injectable()
 export class RolesService {
   private clientRoleId: string | null = null;
 
-  constructor(private readonly prismaService: PrismaService) {}
+  constructor(private readonly authRepository: AuthRepository) {}
 
   async getClientRoleId(): Promise<string> {
     if (this.clientRoleId) return this.clientRoleId;
 
-    const role = await this.prismaService.role.findUnique({ where: { name: ROLE_NAME.CLIENT } });
+    const role = await this.authRepository.findRoleByName(ROLE_NAME.CLIENT);
     if (!role) throw new InternalServerErrorException(`Role "${ROLE_NAME.CLIENT}" not seeded`);
 
     this.clientRoleId = role.id;

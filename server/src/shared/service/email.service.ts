@@ -15,14 +15,22 @@ function escapeHtml(value: string): string {
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
-  private resend = new Resend(envConfig.RESEND_API_KEY);
+  private readonly resend = new Resend(envConfig.RESEND_API_KEY);
   // Resend keys start with `re_`; anything else means email isn't configured (local dev).
   private readonly isEmailConfigured = envConfig.RESEND_API_KEY.startsWith('re_');
 
-  async sendOTP(data: { email: string; code: string; expiryTime?: string }) {
+  private skipSending(reason: string) {
+    this.logger.warn(reason);
+    return { data: null, error: null };
+  }
+
+  private send(mail: { to: string; subject: string; html: string }) {
+    return this.resend.emails.send({ from: envConfig.RESEND_FROM_EMAIL, ...mail });
+  }
+
+  async sendOTP(data: { email: string; code: string; expiryTime: string }) {
     if (!this.isEmailConfigured) {
-      this.logger.warn(`[DEV] RESEND_API_KEY not set — OTP for ${data.email}: ${data.code}`);
-      return { data: null, error: null };
+      return this.skipSending(`[DEV] RESEND_API_KEY not set — OTP for ${data.email}: ${data.code}`);
     }
 
     const html = `
@@ -30,15 +38,10 @@ export class EmailService {
         <h2>Mã xác thực</h2>
         <p>Mã OTP của bạn:</p>
         <p style="font-size: 32px; letter-spacing: 4px; font-weight: bold;">${data.code}</p>
-        <p>Mã hết hạn sau ${data.expiryTime ?? '5 phút'}.</p>
+        <p>Mã hết hạn sau ${data.expiryTime}.</p>
       </div>
     `;
-    return this.resend.emails.send({
-      from: envConfig.RESEND_FROM_EMAIL,
-      to: data.email,
-      subject: 'OTP',
-      html,
-    });
+    return this.send({ to: data.email, subject: 'OTP', html });
   }
 
   async sendMentionNotification(data: {
@@ -49,10 +52,9 @@ export class EmailService {
     snippet: string;
   }) {
     if (!this.isEmailConfigured) {
-      this.logger.warn(
+      return this.skipSending(
         `[DEV] mention email skipped for ${data.email} (${data.actorName} @ ${data.projectName})`,
       );
-      return { data: null, error: null };
     }
 
     const link = `${envConfig.FRONTEND_URL}/p/${encodeURIComponent(data.projectSlug)}`;
@@ -64,8 +66,7 @@ export class EmailService {
         <p><a href="${link}" style="display:inline-block;margin-top:8px;padding:10px 16px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;">Xem feedback</a></p>
       </div>
     `;
-    return this.resend.emails.send({
-      from: envConfig.RESEND_FROM_EMAIL,
+    return this.send({
       to: data.email,
       subject: `${data.actorName} đã nhắc đến bạn trong ${data.projectName}`,
       html,
@@ -74,8 +75,7 @@ export class EmailService {
 
   async sendPromoCode(data: { email: string; code: string; title: string; message: string }) {
     if (!this.isEmailConfigured) {
-      this.logger.warn(`[DEV] promo email skipped for ${data.email} — code: ${data.code}`);
-      return { data: null, error: null };
+      return this.skipSending(`[DEV] promo email skipped for ${data.email} — code: ${data.code}`);
     }
 
     const html = `
@@ -86,11 +86,6 @@ export class EmailService {
         <p>Nhập mã này ở bước thanh toán để áp dụng ưu đãi.</p>
       </div>
     `;
-    return this.resend.emails.send({
-      from: envConfig.RESEND_FROM_EMAIL,
-      to: data.email,
-      subject: data.title,
-      html,
-    });
+    return this.send({ to: data.email, subject: data.title, html });
   }
 }

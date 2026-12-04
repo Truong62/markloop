@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { CleanupRepository } from '../repository/cleanup.repo';
 
 // Nothing reads expired auth rows or months-old log rows, but they accumulate forever — purge them daily
 // so the hot tables (refresh_tokens, verification_codes) and append-only logs stay bounded.
@@ -8,21 +8,22 @@ import { PrismaService } from 'src/prisma/prisma.service';
 export class CleanupService {
   private readonly logger = new Logger(CleanupService.name);
   private static readonly LOG_RETENTION_DAYS = 180;
+  private static readonly MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly cleanupRepository: CleanupRepository) {}
 
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
   async purgeExpiredRows(): Promise<void> {
     const now = new Date();
-    const logCutoff = new Date(now.getTime() - CleanupService.LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    const logCutoff = new Date(now.getTime() - CleanupService.LOG_RETENTION_DAYS * CleanupService.MS_PER_DAY);
 
     try {
       const [refreshTokens, verificationCodes, activityLogs, auditLogs, webhookEvents] = await Promise.all([
-        this.prisma.refreshToken.deleteMany({ where: { expiresAt: { lt: now } } }),
-        this.prisma.verificationCode.deleteMany({ where: { expiresAt: { lt: now } } }),
-        this.prisma.userActivityLog.deleteMany({ where: { createdAt: { lt: logCutoff } } }),
-        this.prisma.adminAuditLog.deleteMany({ where: { createdAt: { lt: logCutoff } } }),
-        this.prisma.webhookEvent.deleteMany({ where: { createdAt: { lt: logCutoff } } }),
+        this.cleanupRepository.deleteRefreshTokensExpiredBefore(now),
+        this.cleanupRepository.deleteVerificationCodesExpiredBefore(now),
+        this.cleanupRepository.deleteActivityLogsCreatedBefore(logCutoff),
+        this.cleanupRepository.deleteAuditLogsCreatedBefore(logCutoff),
+        this.cleanupRepository.deleteWebhookEventsCreatedBefore(logCutoff),
       ]);
 
       const total =

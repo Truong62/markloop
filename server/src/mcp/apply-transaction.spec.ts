@@ -16,10 +16,7 @@ const RUN = process.env.RUN_DB_TESTS === '1';
 const dbDescribe = RUN ? describe : describe.skip;
 
 dbDescribe('atomic apply — version + usage in one transaction', () => {
-  const configStub = { get: (key: string) => process.env[key] } as unknown as ConstructorParameters<
-    typeof PrismaService
-  >[0];
-  const prisma = new PrismaService(configStub);
+  const prisma = new PrismaService();
   const planService = new PlanService(prisma);
   const versionRepo = new VersionRepository(prisma);
   const pinRepo = new PinRepository(prisma);

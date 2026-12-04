@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ActivityModule } from './activity/activity.module';
@@ -23,11 +22,12 @@ import { StorageModule } from './storage/storage.module';
 import { VersionModule } from './version/version.module';
 import { WorkspaceModule } from './workspace/workspace.module';
 
+const DEFAULT_THROTTLE = { ttl: 60_000, limit: 30 };
+
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 30 }]),
+    ThrottlerModule.forRoot([DEFAULT_THROTTLE]),
     PrismaModule,
     SharedModule,
     ActivityModule,

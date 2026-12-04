@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import type { User as UserRow } from 'generated/prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
-import type { User } from '../models/sharedUser.model';
+import type { OnboardingData, User } from '../models/sharedUser.model';
+
+function toUser<Row extends UserRow>(row: Row): Omit<Row, 'onboarding'> & Pick<User, 'onboarding'> {
+  return { ...row, onboarding: row.onboarding as OnboardingData | null };
+}
 
 @Injectable()
 export class SharedUserRepository {
@@ -8,23 +13,13 @@ export class SharedUserRepository {
 
   async findUnique(where: { id: string } | { email: string }): Promise<User | null> {
     const user = await this.prismaService.user.findUnique({ where });
-    return user as unknown as User | null;
+    return user && toUser(user);
   }
 
   async findManyByIds(ids: string[]): Promise<User[]> {
     if (ids.length === 0) return [];
     const users = await this.prismaService.user.findMany({ where: { id: { in: ids } } });
-    return users as unknown as User[];
-  }
-
-  async findUniquePublic(
-    where: { id: string } | { email: string },
-  ): Promise<Omit<User, 'password' | 'totpSecret'> | null> {
-    const user = await this.prismaService.user.findUnique({
-      where,
-      omit: { password: true, totpSecret: true },
-    });
-    return user as unknown as Omit<User, 'password' | 'totpSecret'> | null;
+    return users.map(toUser);
   }
 
   async findUniqueWithRole(
@@ -34,6 +29,6 @@ export class SharedUserRepository {
       where,
       include: { role: { select: { name: true } } },
     });
-    return user as unknown as (User & { role: { name: string } }) | null;
+    return user && toUser(user);
   }
 }
