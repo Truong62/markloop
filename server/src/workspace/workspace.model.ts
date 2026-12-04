@@ -1,5 +1,7 @@
 import { WorkspaceRole } from 'src/shared/constants/workspace.constants';
+import { ListMetaSchema } from 'src/shared/models/pagination.model';
 import { PublicUserSchema as MemberUserSchema } from 'src/shared/models/sharedUser.model';
+import { SlugSchema } from 'src/shared/models/slug.model';
 import z from 'zod';
 
 export const WorkspaceSchema = z.object({
@@ -48,12 +50,7 @@ export type WorkspaceListQuery = z.infer<typeof WorkspaceListQuerySchema>;
 
 export const WorkspaceListResSchema = z.object({
   data: z.array(WorkspaceWithMembersSchema),
-  meta: z.object({
-    page: z.number().int().positive(),
-    limit: z.number().int().positive(),
-    total: z.number().int().nonnegative(),
-    hasMore: z.boolean(),
-  }),
+  meta: ListMetaSchema,
 });
 
 export const InviteSchema = z.object({
@@ -88,24 +85,10 @@ export const CreateLinkBodySchema = z
   })
   .strict();
 
-export const AcceptInviteBodySchema = z
-  .object({
-    token: z.string().min(1),
-  })
-  .strict();
-
-export const AcceptInviteResSchema = z.object({
-  workspaceId: z.string().uuid(),
-});
-
 export const CreateWorkspaceBodySchema = z
   .object({
     name: z.string().min(1).max(100),
-    slug: z
-      .string()
-      .min(1)
-      .max(100)
-      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug may only contain lowercase letters, numbers, and hyphens'),
+    slug: SlugSchema,
     description: z.string().max(500).optional(),
   })
   .strict();
@@ -138,12 +121,9 @@ export const TransferOwnershipBodySchema = z
   })
   .strict();
 
-export type WorkspaceType = z.infer<typeof WorkspaceSchema>;
-export type WorkspaceMemberType = z.infer<typeof WorkspaceMemberSchema>;
 export type CreateWorkspaceBodyType = z.infer<typeof CreateWorkspaceBodySchema>;
 export type UpdateWorkspaceBodyType = z.infer<typeof UpdateWorkspaceBodySchema>;
 export type InviteMemberBodyType = z.infer<typeof InviteMemberBodySchema>;
 export type UpdateMemberRoleBodyType = z.infer<typeof UpdateMemberRoleBodySchema>;
 export type TransferOwnershipBodyType = z.infer<typeof TransferOwnershipBodySchema>;
 export type CreateLinkBodyType = z.infer<typeof CreateLinkBodySchema>;
-export type AcceptInviteBodyType = z.infer<typeof AcceptInviteBodySchema>;

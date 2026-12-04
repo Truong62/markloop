@@ -7,13 +7,23 @@ import { PlanService } from 'src/billing/plan.service';
 import envConfig from 'src/shared/config';
 import { keyToPublicUrl, publicUrlToKey } from './object-url';
 import {
+  InvalidImageDataUrlException,
   InvalidUploadContextException,
   ProfileUploadRequiresAuthException,
   UnsupportedContentTypeException,
+  UnsupportedImageTypeException,
 } from './upload.error';
-import { ALLOWED_MIME_TYPES, MAX_SIZE, UploadContext, type UploadUrlResult } from './upload.model';
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  ALLOWED_MIME_TYPES,
+  MAX_SIZE,
+  UploadContext,
+  type UploadUrlResult,
+} from './upload.model';
 
 const PRESIGNED_POST_EXPIRES_SECONDS = 300;
+const IMAGE_DATA_URL_PATTERN = /^data:(image\/[a-zA-Z+.-]+);base64,(.+)$/;
+const DEFAULT_IMAGE_EXTENSION = 'png';
 
 @Injectable()
 export class StorageService {
@@ -37,60 +47,47 @@ export class StorageService {
     return keyToPublicUrl(objectName)!;
   }
 
-  // ctx present → counts toward that entity's storage quota (rejects with 402 if exceeded). Absent (legacy guest pool) → skip counting.
-  private async uploadText(
+  private async putObject(
+    objectName: string,
+    body: Buffer,
+    contentType: string,
+    billing?: BillingContext | null,
+  ): Promise<string> {
+    if (billing) await this.planService.recordStorage(billing, body.length);
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: objectName,
+        Body: body,
+        ContentType: contentType,
+      }),
+    );
+    return this.publicUrl(objectName);
+  }
+
+  private uploadText(
     content: string,
     prefix: string,
-    ext: string,
+    extension: string,
     contentType: string,
-    ctx?: BillingContext,
+    billing?: BillingContext | null,
   ): Promise<string> {
-    const objectName = `${prefix}/${randomUUID()}.${ext}`;
-    const buffer = Buffer.from(content, 'utf-8');
-    if (ctx) await this.planService.recordStorage(ctx, buffer.length);
-    await this.client.send(
-      new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: objectName,
-        Body: buffer,
-        ContentType: contentType,
-      }),
-    );
-    return this.publicUrl(objectName);
+    const objectName = `${prefix}/${randomUUID()}.${extension}`;
+    return this.putObject(objectName, Buffer.from(content, 'utf-8'), contentType, billing);
   }
 
-  private static readonly ALLOWED_IMAGE_TYPES = new Set([
-    'image/png',
-    'image/jpeg',
-    'image/gif',
-    'image/webp',
-    'image/avif',
-  ]);
-
-  async uploadImage(dataUrl: string, ctx?: BillingContext): Promise<string> {
-    const match = /^data:(image\/[a-zA-Z+.-]+);base64,(.+)$/.exec(dataUrl);
-    if (!match) throw new Error('invalid image dataUrl');
+  async uploadImage(dataUrl: string): Promise<string> {
+    const match = IMAGE_DATA_URL_PATTERN.exec(dataUrl);
+    if (!match) throw InvalidImageDataUrlException;
     const contentType = match[1].toLowerCase();
-    if (!StorageService.ALLOWED_IMAGE_TYPES.has(contentType)) {
-      throw new Error(`unsupported image type: ${contentType}`);
-    }
-    const ext = contentType.split('/')[1] || 'png';
-    const buffer = Buffer.from(match[2], 'base64');
-    if (ctx) await this.planService.recordStorage(ctx, buffer.length);
-    const objectName = `images/${randomUUID()}.${ext}`;
-    await this.client.send(
-      new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: objectName,
-        Body: buffer,
-        ContentType: contentType,
-      }),
-    );
-    return this.publicUrl(objectName);
+    if (!ALLOWED_IMAGE_MIME_TYPES.includes(contentType)) throw UnsupportedImageTypeException(contentType);
+    const extension = contentType.split('/')[1] || DEFAULT_IMAGE_EXTENSION;
+    const objectName = `images/${randomUUID()}.${extension}`;
+    return this.putObject(objectName, Buffer.from(match[2], 'base64'), contentType);
   }
 
-  uploadHtml(html: string, ctx?: BillingContext): Promise<string> {
-    return this.uploadText(html, 'html', 'html', 'text/html; charset=utf-8', ctx);
+  uploadHtml(html: string, billing?: BillingContext | null): Promise<string> {
+    return this.uploadText(html, 'html', 'html', 'text/html; charset=utf-8', billing);
   }
 
   // Delete a stored object by its public URL. Used to roll back an orphaned upload when the DB transaction
@@ -101,12 +98,12 @@ export class StorageService {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 
-  uploadCss(css: string, ctx?: BillingContext): Promise<string> {
-    return this.uploadText(css, 'css', 'css', 'text/css; charset=utf-8', ctx);
+  uploadCss(css: string, billing?: BillingContext | null): Promise<string> {
+    return this.uploadText(css, 'css', 'css', 'text/css; charset=utf-8', billing);
   }
 
-  uploadScss(scss: string, ctx?: BillingContext): Promise<string> {
-    return this.uploadText(scss, 'scss', 'scss', 'text/x-scss; charset=utf-8', ctx);
+  uploadScss(scss: string, billing?: BillingContext | null): Promise<string> {
+    return this.uploadText(scss, 'scss', 'scss', 'text/x-scss; charset=utf-8', billing);
   }
 
   async createPresignedUpload(

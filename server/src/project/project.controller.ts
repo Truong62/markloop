@@ -38,6 +38,26 @@ import {
 } from './project.dto';
 import { ProjectService } from './project.service';
 
+const NONCE_BYTES = 16;
+const VALIDATE_SOURCE_THROTTLE = { default: { ttl: 60_000, limit: 10 } };
+
+function buildPrototypeCsp(nonce: string, scriptsExecutable: boolean): string {
+  const storageOrigin = publicStorageOrigin();
+  const imgSrc = scriptsExecutable ? `${storageOrigin} data: blob:` : '* data: blob:';
+  const fontSrc = scriptsExecutable ? `${storageOrigin} data:` : '* data:';
+  return [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    "style-src 'self' 'unsafe-inline' https:",
+    `img-src ${imgSrc}`,
+    `font-src ${fontSrc}`,
+    "connect-src 'none'",
+    "frame-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join('; ');
+}
+
 @Controller('projects')
 export class ProjectController {
   constructor(private readonly projectService: ProjectService) {}
@@ -52,30 +72,11 @@ export class ProjectController {
   @Get(':id/prototype')
   @OptionalAuth({ allowQueryToken: true })
   async getPrototype(@Param('id') id: string, @Res() res: Response, @ActiveUser('userId') userId?: string) {
-    const nonce = randomBytes(16).toString('base64');
+    const nonce = randomBytes(NONCE_BYTES).toString('base64');
     const { html, scriptsExecutable } = await this.projectService.getPrototypeHtml(id, userId, nonce);
-    // For uploaded HTML the page's own scripts run, so a malicious prototype could beacon the viewer's
-    // query-string token out via an image. Scope img-src to our own storage origin to kill that channel.
-    // URL-sourced prototypes have scripts stripped (no exfil risk) and legitimately load images from anywhere.
-    const imgSrc = scriptsExecutable ? `${publicStorageOrigin()} data: blob:` : '* data: blob:';
-    const fontSrc = scriptsExecutable ? `${publicStorageOrigin()} data:` : '* data:';
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader(
-      'Content-Security-Policy',
-      [
-        "default-src 'none'",
-        `script-src 'nonce-${nonce}'`,
-        "style-src 'self' 'unsafe-inline' https:", // inline CSS + external stylesheet
-        `img-src ${imgSrc}`,
-        `font-src ${fontSrc}`,
-        "connect-src 'none'", // block all outbound fetch/XHR from within the iframe
-        "frame-src 'none'",
-        "form-action 'none'", // forms cannot submit anywhere
-        "base-uri 'none'",
-      ].join('; '),
-    );
+    res.setHeader('Content-Security-Policy', buildPrototypeCsp(nonce, scriptsExecutable));
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    // Token can be passed via query ?token= (iframe). Block Referer so the token does not leak to external subresources.
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.send(html);
   }
@@ -100,7 +101,7 @@ export class ProjectController {
 
   @Post('validate-source')
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @Throttle(VALIDATE_SOURCE_THROTTLE)
   @ZodSerializerDto(ValidateSourceResDTO)
   validateSource(@Body() body: ValidateSourceBodyDTO) {
     return this.projectService.validateSource(body.url);

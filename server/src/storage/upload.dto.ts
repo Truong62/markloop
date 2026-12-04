@@ -9,7 +9,7 @@ export const UploadImageBodySchema = z.object({
 export class UploadImageBodyDTO extends createZodDto(UploadImageBodySchema) {}
 
 export const PresignUploadBodySchema = z.object({
-  context: z.enum(Object.values(UploadContext) as [UploadContext, ...UploadContext[]]),
+  context: z.enum(UploadContext),
   contentType: z.string().min(1).max(255),
   fileName: z.string().min(1).max(255).optional(),
 });

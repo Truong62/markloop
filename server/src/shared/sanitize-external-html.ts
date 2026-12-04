@@ -1,11 +1,15 @@
-import { fetchHtml } from './fetch-html';
+import { fetchHtml, tryParseUrl } from './fetch-html';
 
 function absolutize(value: string, base: string): string {
-  try {
-    return new URL(value, base).href;
-  } catch {
-    return value;
-  }
+  return tryParseUrl(value, base)?.href ?? value;
+}
+
+function absolutizeCssUrls(css: string, base: string): string {
+  return css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (whole, quote: string, ref: string) => {
+    const trimmedRef = ref.trim();
+    if (!trimmedRef || trimmedRef.startsWith('data:') || trimmedRef.startsWith('#')) return whole;
+    return `url(${quote}${absolutize(trimmedRef, base)}${quote})`;
+  });
 }
 
 function absolutizeSrcset(srcset: string, base: string): string {
@@ -25,11 +29,7 @@ function absolutizeSrcset(srcset: string, base: string): string {
 function sanitizeCss(css: string, base: string): string {
   let out = css;
   out = out.replace(/@import\b[^;]*;/gi, '');
-  out = out.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (whole, quote: string, ref: string) => {
-    const r = ref.trim();
-    if (!r || r.startsWith('data:') || r.startsWith('#')) return whole;
-    return `url(${quote}${absolutize(r, base)}${quote})`;
-  });
+  out = absolutizeCssUrls(out, base);
   out = out.replace(/<\/(style|script)/gi, '<\\/$1');
   return out;
 }
@@ -46,12 +46,7 @@ function absolutizeHtmlUrls(html: string, base: string): string {
   });
   out = out.replace(/\bstyle\s*=\s*(["'])([^"']*)\1/gi, (whole, q: string, val: string) => {
     if (!/url\(/i.test(val)) return whole;
-    const rewritten = val.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (w, quote: string, ref: string) => {
-      const r = ref.trim();
-      if (!r || r.startsWith('data:') || r.startsWith('#')) return w;
-      return `url(${quote}${absolutize(r, base)}${quote})`;
-    });
-    return `style=${q}${rewritten}${q}`;
+    return `style=${q}${absolutizeCssUrls(val, base)}${q}`;
   });
   return out;
 }
@@ -103,7 +98,7 @@ function injectRevealOverride(html: string): string {
   return `${REVEAL_OVERRIDE_STYLE}${html}`;
 }
 
-export function detectEmptyShell(html: string): boolean {
+function detectEmptyShell(html: string): boolean {
   const bodyM = html.match(/<body[^>]*>([^]*?)<\/body\s*>/i);
   const body = (bodyM ? bodyM[1] : html)
     .replace(/<style\b[^>]*>[^]*?<\/style\s*>/gi, '')
@@ -118,10 +113,10 @@ export interface SanitizedExternal {
   isEmptyShell: boolean;
 }
 
-const MAX_HTML_BYTES = 3 * 1024 * 1024;
+const MAX_HTML_CHARS = 3 * 1024 * 1024;
 
 export async function sanitizeExternalHtml(html: string, pageUrl: string): Promise<SanitizedExternal> {
-  let out = html.length > MAX_HTML_BYTES ? html.slice(0, MAX_HTML_BYTES) : html;
+  let out = html.length > MAX_HTML_CHARS ? html.slice(0, MAX_HTML_CHARS) : html;
   out = out.replace(/<script\b[^>]*>[^]*?<\/script\s*>/gi, '');
   out = out.replace(/<script\b[^>]*>/gi, '');
   out = out.replace(/<(iframe|object|embed|frame|frameset|applet)\b[^>]*>/gi, '');

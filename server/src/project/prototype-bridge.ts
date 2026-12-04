@@ -1,4 +1,4 @@
-export const PROTOTYPE_BRIDGE = /* js */ `
+const PROTOTYPE_BRIDGE = `
 (function(){
   var interactive = false;
   var pins = [];
@@ -202,9 +202,8 @@ export const PROTOTYPE_BRIDGE = /* js */ `
 })();
 `;
 
-export function injectBridge(html: string, nonce?: string): string {
-  const nonceAttr = nonce ? ` nonce="${nonce}"` : '';
-  const bridgeTag = `<script${nonceAttr}>${PROTOTYPE_BRIDGE}</script>`;
+export function injectBridge(html: string, nonce: string): string {
+  const bridgeTag = `<script nonce="${nonce}">${PROTOTYPE_BRIDGE}</script>`;
 
   if (/<\/body>/i.test(html)) {
     return html.replace(/<\/body>/i, `${bridgeTag}</body>`);

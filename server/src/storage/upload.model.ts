@@ -18,9 +18,9 @@ export const MAX_SIZE: Record<UploadContext, number> = {
   [UploadContext.FEEDBACK]: 10 * 1024 * 1024, // 10 MB
 };
 
-// Exact MIME allow-list per context. Deliberately excludes image/svg+xml: an SVG opened directly on the CDN
-// origin executes embedded scripts (stored XSS). Mirrors StorageService.ALLOWED_IMAGE_TYPES (the data-URL path).
+export const ALLOWED_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'];
+
 export const ALLOWED_MIME_TYPES: Record<UploadContext, string[]> = {
-  [UploadContext.PROFILE]: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'],
-  [UploadContext.FEEDBACK]: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'],
+  [UploadContext.PROFILE]: ALLOWED_IMAGE_MIME_TYPES,
+  [UploadContext.FEEDBACK]: ALLOWED_IMAGE_MIME_TYPES,
 };

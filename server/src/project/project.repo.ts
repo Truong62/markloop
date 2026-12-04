@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import type { Invite, Project, ProjectMember, WorkspaceRole } from 'generated/prisma/client';
+import type { Project, ProjectMember, WorkspaceMember } from 'generated/prisma/client';
 import { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { PinStatus } from 'src/shared/constants/pin.constants';
 import type {
   ProjectMemberRole,
   ProjectSourceType,
   ProjectVisibility,
 } from 'src/shared/constants/project.constants';
+import { VersionStatus } from 'src/shared/constants/version.constants';
 import { userPublicSelect } from 'src/shared/repository/select';
 import type { ProjectListQuery } from './project.model';
 
@@ -22,6 +24,32 @@ const projectInclude = {
 export type ProjectWithRelations = Prisma.ProjectGetPayload<{
   include: typeof projectInclude;
 }>;
+
+export type ProjectPinStats = { open: number; total: number; auto: number; decide: number };
+
+const EMPTY_PIN_STATS: ProjectPinStats = { open: 0, total: 0, auto: 0, decide: 0 };
+const OPEN_PIN_STATUSES: ReadonlySet<PinStatus> = new Set([
+  PinStatus.OPEN,
+  PinStatus.IN_PROGRESS,
+  PinStatus.REOPENED,
+]);
+const AUTO_APPLIED_PIN_STATUSES: ReadonlySet<PinStatus> = new Set([PinStatus.APPLIED, PinStatus.VERIFIED]);
+
+const OPEN_PIN_STATUSES_SQL = Prisma.sql`('OPEN', 'IN_PROGRESS', 'REOPENED')`;
+const OPEN_PIN_COUNT_SQL = Prisma.sql`COUNT(pin.id) FILTER (WHERE pin.status IN ${OPEN_PIN_STATUSES_SQL})`;
+const TOTAL_PIN_COUNT_SQL = Prisma.sql`COUNT(pin.id)`;
+
+const HAVING_BY_FILTER: Record<ProjectListQuery['filter'], Prisma.Sql> = {
+  all: Prisma.empty,
+  todo: Prisma.sql`HAVING ${OPEN_PIN_COUNT_SQL} > 0`,
+  done: Prisma.sql`HAVING ${TOTAL_PIN_COUNT_SQL} > 0 AND ${OPEN_PIN_COUNT_SQL} = 0`,
+};
+
+const ORDER_BY_SORT: Record<ProjectListQuery['sort'], Prisma.Sql> = {
+  recent: Prisma.sql`ORDER BY p."updatedAt" DESC`,
+  name: Prisma.sql`ORDER BY p.name ASC`,
+  pins: Prisma.sql`ORDER BY ${TOTAL_PIN_COUNT_SQL} DESC, p."updatedAt" DESC`,
+};
 
 @Injectable()
 export class ProjectRepository {
@@ -47,10 +75,9 @@ export class ProjectRepository {
     });
   }
 
-  findManyForUser(userId: string, filter?: { workspaceId?: string }): Promise<ProjectWithRelations[]> {
+  findManyForUser(userId: string): Promise<ProjectWithRelations[]> {
     return this.prismaService.project.findMany({
       where: {
-        ...(filter?.workspaceId ? { workspaceId: filter.workspaceId } : {}),
         OR: [
           { ownerId: userId },
           { members: { some: { userId } } },
@@ -76,36 +103,18 @@ export class ProjectRepository {
     const workspaceClause = workspaceId ? Prisma.sql`AND p."workspaceId" = ${workspaceId}` : Prisma.empty;
     const searchClause = q && q.length > 0 ? Prisma.sql`AND p.name ILIKE ${'%' + q + '%'}` : Prisma.empty;
 
-    const openStatuses = Prisma.sql`('OPEN', 'IN_PROGRESS', 'REOPENED')`;
-    const openCount = Prisma.sql`COUNT(pin.id) FILTER (WHERE pin.status IN ${openStatuses})`;
-    const totalCount = Prisma.sql`COUNT(pin.id)`;
-
-    const havingClause =
-      filter === 'todo'
-        ? Prisma.sql`HAVING ${openCount} > 0`
-        : filter === 'done'
-          ? Prisma.sql`HAVING ${totalCount} > 0 AND ${openCount} = 0`
-          : Prisma.empty;
-
-    const orderClause =
-      sort === 'name'
-        ? Prisma.sql`ORDER BY p.name ASC`
-        : sort === 'pins'
-          ? Prisma.sql`ORDER BY ${totalCount} DESC, p."updatedAt" DESC`
-          : Prisma.sql`ORDER BY p."updatedAt" DESC`;
-
     const baseFrom = Prisma.sql`
       FROM "projects" p
       LEFT JOIN "pins" pin ON pin."projectId" = p.id
       WHERE ${accessClause} ${workspaceClause} ${searchClause}
       GROUP BY p.id
-      ${havingClause}
+      ${HAVING_BY_FILTER[filter]}
     `;
 
     const [rows, totalRows] = await Promise.all([
       this.prismaService.$queryRaw<{ id: string }[]>(Prisma.sql`
         SELECT p.id ${baseFrom}
-        ${orderClause}
+        ${ORDER_BY_SORT[sort]}
         LIMIT ${limit} OFFSET ${(page - 1) * limit}
       `),
       this.prismaService.$queryRaw<{ count: bigint }[]>(Prisma.sql`
@@ -127,12 +136,10 @@ export class ProjectRepository {
     });
   }
 
-  async statsForProjects(
-    projectIds: string[],
-  ): Promise<Map<string, { open: number; total: number; auto: number; decide: number }>> {
-    const map = new Map<string, { open: number; total: number; auto: number; decide: number }>();
-    for (const id of projectIds) map.set(id, { open: 0, total: 0, auto: 0, decide: 0 });
-    if (projectIds.length === 0) return map;
+  async countPinStatsByProject(projectIds: string[]): Promise<Map<string, ProjectPinStats>> {
+    const statsByProject = new Map<string, ProjectPinStats>();
+    for (const id of projectIds) statsByProject.set(id, { ...EMPTY_PIN_STATS });
+    if (projectIds.length === 0) return statsByProject;
 
     const [pinGroups, reviewGroups] = await Promise.all([
       this.prismaService.pin.groupBy({
@@ -142,26 +149,24 @@ export class ProjectRepository {
       }),
       this.prismaService.version.groupBy({
         by: ['projectId'],
-        where: { projectId: { in: projectIds }, status: 'REVIEW' },
+        where: { projectId: { in: projectIds }, status: VersionStatus.REVIEW },
         _count: { _all: true },
       }),
     ]);
 
-    const openStatuses = new Set(['OPEN', 'IN_PROGRESS', 'REOPENED']);
-    const autoStatuses = new Set(['APPLIED', 'VERIFIED']);
     for (const group of pinGroups) {
-      const stats = map.get(group.projectId);
+      const stats = statsByProject.get(group.projectId);
       if (!stats) continue;
       const count = group._count._all;
       stats.total += count;
-      if (openStatuses.has(group.status)) stats.open += count;
-      else if (autoStatuses.has(group.status)) stats.auto += count;
+      if (OPEN_PIN_STATUSES.has(group.status)) stats.open += count;
+      else if (AUTO_APPLIED_PIN_STATUSES.has(group.status)) stats.auto += count;
     }
     for (const group of reviewGroups) {
-      const stats = map.get(group.projectId);
+      const stats = statsByProject.get(group.projectId);
       if (stats) stats.decide = group._count._all;
     }
-    return map;
+    return statsByProject;
   }
 
   findById(id: string): Promise<ProjectWithRelations | null> {
@@ -204,12 +209,7 @@ export class ProjectRepository {
     return this.prismaService.project.delete({ where: { id } });
   }
 
-  async isWorkspaceMember(workspaceId: string, userId: string): Promise<boolean> {
-    const member = await this.findWorkspaceMember(workspaceId, userId);
-    return member !== null;
-  }
-
-  findWorkspaceMember(workspaceId: string, userId: string) {
+  findWorkspaceMember(workspaceId: string, userId: string): Promise<WorkspaceMember | null> {
     return this.prismaService.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
     });
@@ -231,46 +231,5 @@ export class ProjectRepository {
 
   deleteMember(id: string): Promise<ProjectMember> {
     return this.prismaService.projectMember.delete({ where: { id } });
-  }
-
-  findLinkInvite(projectId: string): Promise<Invite | null> {
-    return this.prismaService.invite.findFirst({
-      where: { projectId, isLink: true, status: 'pending' },
-    });
-  }
-
-  findPendingEmailInvite(projectId: string, email: string): Promise<Invite | null> {
-    return this.prismaService.invite.findFirst({
-      where: { projectId, email, isLink: false, status: 'pending' },
-    });
-  }
-
-  findPendingInvites(projectId: string): Promise<Invite[]> {
-    return this.prismaService.invite.findMany({
-      where: { projectId, isLink: false, status: 'pending' },
-      orderBy: { createdAt: 'desc' },
-    });
-  }
-
-  createInvite(data: {
-    projectId: string;
-    email?: string | null;
-    role: WorkspaceRole;
-    token: string;
-    isLink: boolean;
-    invitedBy: string;
-    expiresAt: Date;
-  }): Promise<Invite> {
-    return this.prismaService.invite.create({ data });
-  }
-
-  updateInviteRole(id: string, role: WorkspaceRole): Promise<Invite> {
-    return this.prismaService.invite.update({ where: { id }, data: { role } });
-  }
-
-  // Rotate an expired invite in place (new token + expiry) instead of creating a second row — keeps the
-  // "one pending link per project" partial unique index satisfied.
-  refreshInvite(id: string, data: { token: string; expiresAt: Date; role?: WorkspaceRole }): Promise<Invite> {
-    return this.prismaService.invite.update({ where: { id }, data });
   }
 }

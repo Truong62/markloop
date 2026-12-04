@@ -10,10 +10,6 @@ export const SlugAlreadyExistsException = new UnprocessableEntityException([
   { message: 'Slug is already in use', path: 'slug' },
 ]);
 
-export const MemberUserNotFoundException = new UnprocessableEntityException([
-  { message: 'No user found with this email', path: 'email' },
-]);
-
 export const MemberAlreadyExistsException = new UnprocessableEntityException([
   { message: 'User is already a member of the workspace', path: 'email' },
 ]);
@@ -35,12 +31,6 @@ export const AlreadyWorkspaceOwnerException = new UnprocessableEntityException([
 export const OwnerCannotLeaveWorkspaceException = new ForbiddenException(
   'The workspace owner cannot leave — transfer ownership first',
 );
-
-export const InviteNotFoundException = new NotFoundException('Invite not found or has expired');
-
-export const InviteAlreadyAcceptedException = new UnprocessableEntityException([
-  { message: 'This invite has already been used', path: 'token' },
-]);
 
 export const EmailInvitePendingException = new UnprocessableEntityException([
   { message: 'There is already a pending invite for this email', path: 'email' },

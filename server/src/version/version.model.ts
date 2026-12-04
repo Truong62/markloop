@@ -1,3 +1,4 @@
+import { CSS_LANGS } from 'src/shared/constants/project.constants';
 import { VersionStatus } from 'src/shared/constants/version.constants';
 import { PublicUserSchema as AuthorSchema } from 'src/shared/models/sharedUser.model';
 import z from 'zod';
@@ -32,7 +33,7 @@ export const CreateVersionBodySchema = z
     html: z.string().optional(),
     css: z.string().optional(),
     scss: z.string().optional(),
-    cssLang: z.enum(['css', 'scss']).optional(),
+    cssLang: z.enum(CSS_LANGS).optional(),
   })
   .strict();
 

@@ -1,16 +1,17 @@
 import { Injectable } from '@nestjs/common';
-import { randomBytes } from 'crypto';
-import { addDays } from 'date-fns';
-import type { Invite, WorkspaceRole } from 'generated/prisma/client';
+import type { WorkspaceMember } from 'generated/prisma/client';
 import { ActivityService } from 'src/activity/activity.service';
 import { InviteService } from 'src/invite/invite.service';
-import envConfig from 'src/shared/config';
+import { WorkspaceRole } from 'src/shared/constants/workspace.constants';
+import { buildListMeta } from 'src/shared/models/pagination.model';
+import { isUniqueViolation } from 'src/shared/prisma-error.helper';
 import { SharedUserRepository } from 'src/shared/repository/sharedUser.repo';
 import {
   AlreadyWorkspaceOwnerException,
   CannotModifyOwnerException,
   EmailInvitePendingException,
   MemberAlreadyExistsException,
+  NewOwnerNotMemberException,
   OwnerCannotLeaveWorkspaceException,
   SlugAlreadyExistsException,
   WorkspaceForbiddenException,
@@ -18,6 +19,7 @@ import {
   WorkspaceNotFoundException,
 } from './workspace.error';
 import type {
+  CreateLinkBodyType,
   CreateWorkspaceBodyType,
   InviteMemberBodyType,
   TransferOwnershipBodyType,
@@ -26,18 +28,6 @@ import type {
   WorkspaceListQuery,
 } from './workspace.model';
 import { WorkspaceRepository, type WorkspaceWithMembers } from './workspace.repo';
-
-const DEFAULT_LINK_ROLE: WorkspaceRole = 'COMMENTER';
-
-// Bound leaked invites: email invites die after 7 days, shareable links after 30 (invite.service enforces expiresAt).
-const EMAIL_INVITE_TTL_DAYS = 7;
-const LINK_INVITE_TTL_DAYS = 30;
-
-const isInviteExpired = (invite: Invite) =>
-  invite.expiresAt !== null && invite.expiresAt.getTime() < Date.now();
-
-const isUniqueViolation = (e: unknown) =>
-  !!e && typeof e === 'object' && 'code' in e && (e as { code?: string }).code === 'P2002';
 
 @Injectable()
 export class WorkspaceService {
@@ -62,10 +52,9 @@ export class WorkspaceService {
 
   async list(userId: string, query: WorkspaceListQuery) {
     const { rows, total } = await this.workspaceRepository.findPageForUser(userId, query);
-    const { page, limit } = query;
     return {
-      data: rows.map((w) => this.toResponse(w)),
-      meta: { page, limit, total, hasMore: page * limit < total },
+      data: rows.map((workspace) => this.toResponse(workspace)),
+      meta: buildListMeta(query.page, query.limit, total),
     };
   }
 
@@ -110,106 +99,45 @@ export class WorkspaceService {
     await this.getOwnedWorkspaceOrThrow(id, userId);
 
     const user = await this.sharedUserRepository.findUnique({ email: body.email });
-
     if (user) {
-      const existing = await this.workspaceRepository.findMember(id, user.id);
-      if (existing) throw MemberAlreadyExistsException;
-
-      try {
-        const member = await this.workspaceRepository.createMember({
-          workspaceId: id,
-          userId: user.id,
-          role: body.role,
-        });
-        return { member, invite: null };
-      } catch (e) {
-        if (e && typeof e === 'object' && 'code' in e && (e as { code?: string }).code === 'P2002') {
-          throw MemberAlreadyExistsException;
-        }
-        throw e;
-      }
+      const member = await this.addMember(id, user.id, body.role);
+      return { member, invite: null };
     }
 
-    const pending = await this.workspaceRepository.findPendingEmailInvite(id, body.email);
-    if (pending) {
-      // An expired pending invite must not block re-inviting — rotate it instead of throwing.
-      if (!isInviteExpired(pending)) throw EmailInvitePendingException;
-      const invite = await this.workspaceRepository.refreshInvite(pending.id, {
-        token: this.generateToken(),
-        expiresAt: addDays(new Date(), EMAIL_INVITE_TTL_DAYS),
-        role: body.role,
-      });
-      return { member: null, invite };
-    }
-
-    const invite = await this.workspaceRepository.createInvite({
-      workspaceId: id,
+    const invite = await this.inviteService.issueEmailInvite({
+      scope: { workspaceId: id },
       email: body.email,
       role: body.role,
-      token: this.generateToken(),
-      isLink: false,
       invitedBy: userId,
-      expiresAt: addDays(new Date(), EMAIL_INVITE_TTL_DAYS),
+      pendingError: EmailInvitePendingException,
     });
     return { member: null, invite };
   }
 
-  async getOrCreateWorkspaceLink(id: string, body: { role?: WorkspaceRole }, userId: string) {
-    await this.getOwnedWorkspaceOrThrow(id, userId);
-
-    const link = await this.ensureActiveLink(id, body.role, userId);
-    return {
-      token: link.token,
-      url: `${envConfig.FRONTEND_URL}/invite/${link.token}`,
-      role: link.role,
-    };
-  }
-
-  private async ensureActiveLink(
+  private async addMember(
     workspaceId: string,
-    role: WorkspaceRole | undefined,
-    userId: string,
-  ): Promise<Invite> {
-    let link = await this.workspaceRepository.findLinkInvite(workspaceId);
-    if (link) {
-      // Expired link → mint a fresh one by rotating token + expiry in place.
-      if (isInviteExpired(link)) {
-        return this.workspaceRepository.refreshInvite(link.id, {
-          token: this.generateToken(),
-          expiresAt: addDays(new Date(), LINK_INVITE_TTL_DAYS),
-          ...(role ? { role } : {}),
-        });
-      }
-      if (role && link.role !== role) {
-        link = await this.workspaceRepository.updateInviteRole(link.id, role);
-      }
-      return link;
-    }
+    memberUserId: string,
+    role: WorkspaceRole,
+  ): Promise<WorkspaceMember> {
+    const existing = await this.workspaceRepository.findMember(workspaceId, memberUserId);
+    if (existing) throw MemberAlreadyExistsException;
 
     try {
-      return await this.workspaceRepository.createInvite({
-        workspaceId,
-        email: null,
-        role: role ?? DEFAULT_LINK_ROLE,
-        token: this.generateToken(),
-        isLink: true,
-        invitedBy: userId,
-        expiresAt: addDays(new Date(), LINK_INVITE_TTL_DAYS),
-      });
-    } catch (e) {
-      // Lost the findFirst-then-create race: the partial unique index ("one pending link per workspace",
-      // see migration add_partial_unique_indexes) rejected the duplicate → reuse the winner's link.
-      if (isUniqueViolation(e)) {
-        const existing = await this.workspaceRepository.findLinkInvite(workspaceId);
-        if (existing) return existing;
-      }
-      throw e;
+      return await this.workspaceRepository.createMember({ workspaceId, userId: memberUserId, role });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw MemberAlreadyExistsException;
+      throw error;
     }
+  }
+
+  async getOrCreateWorkspaceLink(id: string, body: CreateLinkBodyType, userId: string) {
+    await this.getOwnedWorkspaceOrThrow(id, userId);
+    return this.inviteService.getOrCreateLink({ workspaceId: id }, body.role, userId);
   }
 
   async listPendingInvites(id: string, userId: string) {
     await this.getOwnedWorkspaceOrThrow(id, userId);
-    const data = await this.workspaceRepository.findPendingInvites(id);
+    const data = await this.inviteService.listPendingEmailInvites({ workspaceId: id });
     return { data };
   }
 
@@ -220,17 +148,16 @@ export class WorkspaceService {
     return this.inviteService.accept(token, userId);
   }
 
-  private generateToken() {
-    return randomBytes(18).toString('hex');
+  private async getModifiableMemberOrThrow(id: string, memberUserId: string, userId: string) {
+    await this.getOwnedWorkspaceOrThrow(id, userId);
+    const member = await this.workspaceRepository.findMember(id, memberUserId);
+    if (!member) throw WorkspaceMemberNotFoundException;
+    if (member.role === WorkspaceRole.OWNER) throw CannotModifyOwnerException;
+    return member;
   }
 
   async updateMemberRole(id: string, memberUserId: string, body: UpdateMemberRoleBodyType, userId: string) {
-    await this.getOwnedWorkspaceOrThrow(id, userId);
-
-    const member = await this.workspaceRepository.findMember(id, memberUserId);
-    if (!member) throw WorkspaceMemberNotFoundException;
-    if (member.role === 'OWNER') throw CannotModifyOwnerException;
-
+    const member = await this.getModifiableMemberOrThrow(id, memberUserId, userId);
     return this.workspaceRepository.updateMemberRole(member.id, body.role);
   }
 
@@ -239,6 +166,7 @@ export class WorkspaceService {
     if (workspace.ownerId === body.newOwnerUserId) throw AlreadyWorkspaceOwnerException;
 
     const updated = await this.workspaceRepository.transferOwnership(id, userId, body.newOwnerUserId);
+    if (!updated) throw NewOwnerNotMemberException;
     this.activityService.log(userId, 'workspace.transfer_ownership', {
       targetType: 'workspace',
       targetId: id,
@@ -260,12 +188,7 @@ export class WorkspaceService {
   }
 
   async removeMember(id: string, memberUserId: string, userId: string) {
-    await this.getOwnedWorkspaceOrThrow(id, userId);
-
-    const member = await this.workspaceRepository.findMember(id, memberUserId);
-    if (!member) throw WorkspaceMemberNotFoundException;
-    if (member.role === 'OWNER') throw CannotModifyOwnerException;
-
+    const member = await this.getModifiableMemberOrThrow(id, memberUserId, userId);
     await this.workspaceRepository.deleteMember(member.id);
     return { message: 'Member removed' };
   }

@@ -1,17 +1,22 @@
 import { Injectable } from '@nestjs/common';
-import { randomBytes } from 'crypto';
-import { addDays } from 'date-fns';
-import type { Invite, WorkspaceRole } from 'generated/prisma/client';
+import type { ProjectMember } from 'generated/prisma/client';
 import { ActivityService } from 'src/activity/activity.service';
 import { QuotaExceededException } from 'src/billing/billing.error';
 import { PlanService } from 'src/billing/plan.service';
-import envConfig from 'src/shared/config';
-import { ProjectSourceType } from 'src/shared/constants/project.constants';
+import { InviteService } from 'src/invite/invite.service';
+import {
+  DEFAULT_CSS_LANG,
+  type ProjectMemberRole,
+  ProjectSourceType,
+} from 'src/shared/constants/project.constants';
+import { WorkspaceRole } from 'src/shared/constants/workspace.constants';
 import { extractOgImage, fetchOgImage } from 'src/shared/extract-og-image';
 import { fetchHtml } from 'src/shared/fetch-html';
+import { buildListMeta } from 'src/shared/models/pagination.model';
+import { isUniqueViolation } from 'src/shared/prisma-error.helper';
 import { SharedUserRepository } from 'src/shared/repository/sharedUser.repo';
 import { sanitizeExternalHtml } from 'src/shared/sanitize-external-html';
-import { AccessService, type EffectiveRole } from 'src/shared/service/access.service';
+import { AccessService, type EffectiveRole, type ProjectAccess } from 'src/shared/service/access.service';
 import { StorageService } from 'src/storage/storage.service';
 import {
   CannotInviteOwnerException,
@@ -25,6 +30,7 @@ import {
 } from './project.error';
 import type {
   CreateProjectBodyType,
+  CreateProjectLinkBodyType,
   InviteProjectMemberBodyType,
   ProjectListQuery,
   UpdateProjectBodyType,
@@ -35,16 +41,33 @@ import { ProjectRepository, type ProjectWithRelations } from './project.repo';
 import { injectBridge } from './prototype-bridge';
 
 const EMPTY_SOURCE = '<!doctype html>\n<html>\n<body>\n\n</body>\n</html>';
+const EMPTY_PROTOTYPE_HTML =
+  '<!doctype html><html lang="vi"><head><meta charset="utf-8"></head><body style="font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;color:#71717a">Prototype chưa có nội dung. Chờ AI publish.</body></html>';
+const PROTOTYPE_UNAVAILABLE_HTML =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body style="font-family:system-ui;padding:40px;color:#71717a">Couldn&#39;t load the prototype from its source.</body></html>';
 
-// Bound leaked invites: email invites die after 7 days, shareable links after 30 (invite.service enforces expiresAt).
-const EMAIL_INVITE_TTL_DAYS = 7;
-const LINK_INVITE_TTL_DAYS = 30;
+const PROTOTYPE_CACHE_TTL_MS = 60_000;
+const PROTOTYPE_CACHE_MAX_ENTRIES = 200;
+const PROJECTS_QUOTA_METRIC = 'projects';
+const SOURCE_TITLE_MAX_LENGTH = 200;
 
-const isInviteExpired = (invite: Invite) =>
-  invite.expiresAt !== null && invite.expiresAt.getTime() < Date.now();
+interface ProjectSourceFields {
+  prototypeUrl: string;
+  cssUrl: string | null;
+  scssUrl: string | null;
+  cssLang: string | null;
+  originalUrl: string | null;
+  thumbnail: string | null;
+}
 
-const isUniqueViolation = (e: unknown) =>
-  !!e && typeof e === 'object' && 'code' in e && (e as { code?: string }).code === 'P2002';
+const EMPTY_SOURCE_FIELDS: ProjectSourceFields = {
+  prototypeUrl: '',
+  cssUrl: null,
+  scssUrl: null,
+  cssLang: null,
+  originalUrl: null,
+  thumbnail: null,
+};
 
 // Bỏ email khỏi owner/member trước khi trả ra ngoài — email là PII, không phơi cho người chỉ VIEW.
 const omitEmail = <T extends { email?: string }>(u: T | null) => {
@@ -77,8 +100,24 @@ function prependSpaNotice(html: string): string {
   return /<body[^>]*>/i.test(html) ? html.replace(/(<body[^>]*>)/i, `$1${banner}`) : `${banner}${html}`;
 }
 
+function injectStylesheetLink(html: string, cssUrl: string | null): string {
+  if (!cssUrl) return html;
+  const href = cssUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  const link = `<link rel="stylesheet" href="${href}">`;
+  return /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${link}</head>`) : `${link}${html}`;
+}
+
+async function sanitizeUrlSourcedHtml(project: ProjectWithRelations, html: string): Promise<string> {
+  if (project.sourceType !== ProjectSourceType.URL) return html;
+  const baseUrl = project.originalUrl ?? project.prototypeUrl;
+  const { html: cleaned, isEmptyShell } = await sanitizeExternalHtml(html, baseUrl);
+  return isEmptyShell ? prependSpaNotice(cleaned) : cleaned;
+}
+
 @Injectable()
 export class ProjectService {
+  private readonly prototypeCache = new Map<string, { html: string; expires: number }>();
+
   constructor(
     private readonly projectRepository: ProjectRepository,
     private readonly storageService: StorageService,
@@ -86,31 +125,41 @@ export class ProjectService {
     private readonly accessService: AccessService,
     private readonly planService: PlanService,
     private readonly activityService: ActivityService,
+    private readonly inviteService: InviteService,
   ) {}
+
+  private async assertAccess(
+    projectId: string,
+    userId: string | undefined,
+    can: (access: ProjectAccess) => boolean,
+  ): Promise<ProjectAccess> {
+    const access = await this.accessService.resolve(projectId, userId);
+    if (!access || !can(access)) throw ProjectForbiddenException;
+    return access;
+  }
 
   private async assertCanViewWithRole(
     project: ProjectWithRelations,
     userId?: string,
   ): Promise<ProjectWithRelations & { myRole: EffectiveRole }> {
-    const access = await this.accessService.resolve(project.id, userId);
-    if (!access || !this.accessService.canView(access)) throw ProjectForbiddenException;
-    return { ...project, myRole: access.role };
+    const { role } = await this.assertAccess(project.id, userId, (access) =>
+      this.accessService.canView(access),
+    );
+    return { ...project, myRole: role };
   }
 
   async list(userId: string, query: ProjectListQuery) {
     const { ids, total } = await this.projectRepository.findPageForUser(userId, query);
     const projects = await this.projectRepository.findManyByIds(ids);
-    const byId = new Map(projects.map((p) => [p.id, p]));
-    const ordered = ids.map((id) => byId.get(id)).filter((p): p is (typeof projects)[number] => !!p);
+    const projectById = new Map(projects.map((project) => [project.id, project]));
+    const orderedProjects = ids
+      .map((id) => projectById.get(id))
+      .filter((project): project is ProjectWithRelations => !!project);
 
-    const statsMap = await this.projectRepository.statsForProjects(ids);
-    const { page, limit } = query;
+    const statsByProject = await this.projectRepository.countPinStatsByProject(ids);
     return {
-      data: ordered.map((p) => ({
-        ...p,
-        stats: statsMap.get(p.id) ?? { open: 0, total: 0, auto: 0, decide: 0 },
-      })),
-      meta: { page, limit, total, hasMore: page * limit < total },
+      data: orderedProjects.map((project) => ({ ...project, stats: statsByProject.get(project.id) })),
+      meta: buildListMeta(query.page, query.limit, total),
     };
   }
 
@@ -130,72 +179,50 @@ export class ProjectService {
 
   async getPrototypeHtml(
     id: string,
-    userId?: string,
-    nonce?: string,
+    userId: string | undefined,
+    nonce: string,
   ): Promise<{ html: string; scriptsExecutable: boolean }> {
     const project = await this.projectRepository.findById(id);
     if (!project) throw ProjectNotFoundException;
-    const access = await this.accessService.resolve(id, userId);
-    if (!access || !this.accessService.canView(access)) throw ProjectForbiddenException;
+    await this.assertAccess(id, userId, (access) => this.accessService.canView(access));
 
-    // URL-sourced HTML is script-stripped by sanitizeExternalHtml. Only uploaded HTML keeps scripts, which we
-    // re-nonce so they run — those are the prototypes where in-iframe JS could exfiltrate the viewer's token,
-    // so the controller scopes img-src for them.
     const scriptsExecutable = project.sourceType !== ProjectSourceType.URL;
-    let prepared = await this.buildPreparedPrototype(project);
-    if (scriptsExecutable && nonce) {
-      prepared = prepared.replace(/<script\b(?![^>]*\bnonce=)/gi, `<script nonce="${nonce}"`);
-    }
-    return { html: injectBridge(prepared, nonce), scriptsExecutable };
+    const prepared = await this.buildPreparedPrototype(project);
+    const html = scriptsExecutable
+      ? prepared.replace(/<script\b(?![^>]*\bnonce=)/gi, `<script nonce="${nonce}"`)
+      : prepared;
+    return { html: injectBridge(html, nonce), scriptsExecutable };
   }
 
-  private readonly prototypeCache = new Map<string, { html: string; expires: number }>();
-  private static readonly PROTOTYPE_TTL_MS = 60_000;
-  private static readonly PROTOTYPE_CACHE_MAX = 200;
-
   private async buildPreparedPrototype(project: ProjectWithRelations): Promise<string> {
-    if (!project.prototypeUrl) {
-      return '<!doctype html><html lang="vi"><head><meta charset="utf-8"></head><body style="font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;color:#71717a">Prototype chưa có nội dung. Chờ AI publish.</body></html>';
-    }
+    if (!project.prototypeUrl) return EMPTY_PROTOTYPE_HTML;
 
     const cacheKey = `${project.prototypeUrl} ${project.cssUrl ?? ''} ${project.originalUrl ?? ''}`;
     const now = Date.now();
-    const hit = this.prototypeCache.get(cacheKey);
-    if (hit && hit.expires > now) return hit.html;
+    const cached = this.prototypeCache.get(cacheKey);
+    if (cached && cached.expires > now) return cached.html;
 
     const fetched = await fetchHtml(project.prototypeUrl);
-    let html =
-      fetched ??
-      '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body style="font-family:system-ui;padding:40px;color:#71717a">Couldn&#39;t load the prototype from its source.</body></html>';
+    if (fetched == null) return injectStylesheetLink(PROTOTYPE_UNAVAILABLE_HTML, project.cssUrl);
 
-    if (project.sourceType === ProjectSourceType.URL && fetched != null) {
-      // Resolve relative assets (e.g. /_next/static/...css) against the page's TRUE origin, not the
-      // storage URL. After an AI patch the prototypeUrl points to our CDN snapshot; absolutizing there
-      // would 404 every relative stylesheet → unstyled page. originalUrl is the page we captured from.
-      const base = project.originalUrl ?? project.prototypeUrl;
-      const { html: cleaned, isEmptyShell } = await sanitizeExternalHtml(html, base);
-      html = isEmptyShell ? prependSpaNotice(cleaned) : cleaned;
-    }
-
-    if (project.cssUrl) {
-      const href = project.cssUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-      const link = `<link rel="stylesheet" href="${href}">`;
-      html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${link}</head>`) : `${link}${html}`;
-    }
-
-    if (fetched != null) {
-      if (this.prototypeCache.size >= ProjectService.PROTOTYPE_CACHE_MAX) {
-        for (const [k, v] of this.prototypeCache) {
-          if (v.expires <= now) this.prototypeCache.delete(k);
-        }
-        if (this.prototypeCache.size >= ProjectService.PROTOTYPE_CACHE_MAX) {
-          const oldest = this.prototypeCache.keys().next().value as string | undefined;
-          if (oldest !== undefined) this.prototypeCache.delete(oldest);
-        }
-      }
-      this.prototypeCache.set(cacheKey, { html, expires: now + ProjectService.PROTOTYPE_TTL_MS });
-    }
+    const sanitized = await sanitizeUrlSourcedHtml(project, fetched);
+    const html = injectStylesheetLink(sanitized, project.cssUrl);
+    this.cachePrototype(cacheKey, html, now);
     return html;
+  }
+
+  private cachePrototype(cacheKey: string, html: string, now: number): void {
+    if (this.prototypeCache.size >= PROTOTYPE_CACHE_MAX_ENTRIES) this.evictPrototypeCache(now);
+    this.prototypeCache.set(cacheKey, { html, expires: now + PROTOTYPE_CACHE_TTL_MS });
+  }
+
+  private evictPrototypeCache(now: number): void {
+    for (const [cacheKey, entry] of this.prototypeCache) {
+      if (entry.expires <= now) this.prototypeCache.delete(cacheKey);
+    }
+    if (this.prototypeCache.size < PROTOTYPE_CACHE_MAX_ENTRIES) return;
+    const oldestKey = this.prototypeCache.keys().next().value as string | undefined;
+    if (oldestKey !== undefined) this.prototypeCache.delete(oldestKey);
   }
 
   async getSource(
@@ -204,8 +231,7 @@ export class ProjectService {
   ): Promise<{ html: string; css: string; scss: string | null; cssLang: string | null }> {
     const project = await this.projectRepository.findById(id);
     if (!project) throw ProjectNotFoundException;
-    const access = await this.accessService.resolve(id, userId);
-    if (!access || !this.accessService.canEdit(access)) throw ProjectForbiddenException;
+    await this.assertAccess(id, userId, (access) => this.accessService.canEdit(access));
 
     const html = project.prototypeUrl
       ? ((await fetchHtml(project.prototypeUrl)) ?? EMPTY_SOURCE)
@@ -215,10 +241,6 @@ export class ProjectService {
     return { html, css, scss, cssLang: project.cssLang ?? null };
   }
 
-  // Preflight for the onboarding "paste a URL" step, so a dead/blocked source is caught before create()
-  // ever runs — the failure mode today is a project born with "Couldn't load the prototype from its source".
-  // fetchHtml() only reports string | null (see src/shared/fetch-html.ts), so every fetch failure (SSRF-blocked,
-  // timeout, non-2xx, too large, network error) collapses into the generic 'unreachable' bucket here.
   async validateSource(url: string): Promise<{ ok: boolean; reason?: ValidateSourceReason; title?: string }> {
     const html = await fetchHtml(url);
     if (html == null) return { ok: false, reason: 'unreachable' };
@@ -229,62 +251,21 @@ export class ProjectService {
       .match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
       ?.replace(/\s+/g, ' ')
       .trim();
-    return title ? { ok: true, title: title.slice(0, 200) } : { ok: true };
+    return title ? { ok: true, title: title.slice(0, SOURCE_TITLE_MAX_LENGTH) } : { ok: true };
   }
 
   async create(body: CreateProjectBodyType, userId: string) {
     const existing = await this.projectRepository.findBySlug(body.slug);
     if (existing) throw ProjectSlugAlreadyExistsException;
+    if (body.workspaceId) await this.assertWorkspaceEditor(body.workspaceId, userId);
+    await this.assertProjectQuota(userId, body.workspaceId);
 
-    if (body.workspaceId) {
-      const member = await this.projectRepository.findWorkspaceMember(body.workspaceId, userId);
-      if (!member) throw WorkspaceNotAccessibleException;
-      // Workspace-scoped projects consume the WORKSPACE's quota (the owner pays) — a COMMENTER must not
-      // be able to bill the workspace.
-      if (member.role !== 'OWNER' && member.role !== 'EDITOR') throw WorkspaceEditorRoleRequiredException;
-    }
-
-    const billing = await this.planService.resolveContext(userId, body.workspaceId);
-    const quota = await this.planService.checkQuota(billing, 'projects');
-    if (!quota.ok) {
-      throw new QuotaExceededException({
-        metric: 'projects',
-        limit: quota.limit,
-        used: quota.used,
-        requiredTier: null,
-      });
-    }
-
-    let prototypeUrl: string;
-    let originalUrl: string | null = null;
-    let cssUrl: string | null = null;
-    let scssUrl: string | null = null;
-    let cssLang: string | null = null;
-    let thumbnail: string | null = null;
-    if (body.sourceType === ProjectSourceType.URL) {
-      prototypeUrl = body.prototypeUrl!;
-      originalUrl = body.prototypeUrl!;
-      thumbnail = await fetchOgImage(prototypeUrl);
-    } else if (body.sourceType === ProjectSourceType.HTML) {
-      prototypeUrl = await this.storageService.uploadHtml(body.html!);
-      if (body.css?.trim()) cssUrl = await this.storageService.uploadCss(body.css);
-      if (body.scss?.trim()) scssUrl = await this.storageService.uploadScss(body.scss);
-      cssLang = cssUrl || scssUrl ? (body.cssLang ?? 'css') : null;
-      thumbnail = extractOgImage(body.html!, prototypeUrl);
-    } else {
-      prototypeUrl = '';
-    }
-
+    const source = await this.prepareSource(body);
     const project = await this.projectRepository.create({
       name: body.name,
       slug: body.slug,
       sourceType: body.sourceType,
-      prototypeUrl,
-      cssUrl,
-      scssUrl,
-      cssLang,
-      originalUrl,
-      thumbnail,
+      ...source,
       visibility: body.visibility,
       workspaceId: body.workspaceId ?? null,
       ownerId: userId,
@@ -297,11 +278,59 @@ export class ProjectService {
     return project;
   }
 
+  private async assertWorkspaceEditor(workspaceId: string, userId: string): Promise<void> {
+    const member = await this.projectRepository.findWorkspaceMember(workspaceId, userId);
+    if (!member) throw WorkspaceNotAccessibleException;
+    if (member.role !== WorkspaceRole.OWNER && member.role !== WorkspaceRole.EDITOR) {
+      throw WorkspaceEditorRoleRequiredException;
+    }
+  }
+
+  private async assertProjectQuota(userId: string, workspaceId?: string | null): Promise<void> {
+    const billing = await this.planService.resolveContext(userId, workspaceId);
+    const quota = await this.planService.checkQuota(billing, PROJECTS_QUOTA_METRIC);
+    if (quota.ok) return;
+    throw new QuotaExceededException({
+      metric: PROJECTS_QUOTA_METRIC,
+      limit: quota.limit,
+      used: quota.used,
+      requiredTier: null,
+    });
+  }
+
+  private async prepareSource(body: CreateProjectBodyType): Promise<ProjectSourceFields> {
+    if (body.sourceType === ProjectSourceType.URL && body.prototypeUrl) {
+      return {
+        ...EMPTY_SOURCE_FIELDS,
+        prototypeUrl: body.prototypeUrl,
+        originalUrl: body.prototypeUrl,
+        thumbnail: await fetchOgImage(body.prototypeUrl),
+      };
+    }
+    if (body.sourceType === ProjectSourceType.HTML && body.html) {
+      return this.uploadHtmlSource(body.html, body);
+    }
+    return EMPTY_SOURCE_FIELDS;
+  }
+
+  private async uploadHtmlSource(html: string, body: CreateProjectBodyType): Promise<ProjectSourceFields> {
+    const prototypeUrl = await this.storageService.uploadHtml(html);
+    const cssUrl = body.css?.trim() ? await this.storageService.uploadCss(body.css) : null;
+    const scssUrl = body.scss?.trim() ? await this.storageService.uploadScss(body.scss) : null;
+    return {
+      prototypeUrl,
+      cssUrl,
+      scssUrl,
+      cssLang: cssUrl || scssUrl ? (body.cssLang ?? DEFAULT_CSS_LANG) : null,
+      originalUrl: null,
+      thumbnail: extractOgImage(html, prototypeUrl),
+    };
+  }
+
   private async getOwnedProjectOrThrow(id: string, userId: string) {
     const project = await this.projectRepository.findById(id);
     if (!project) throw ProjectNotFoundException;
-    const access = await this.accessService.resolve(id, userId);
-    if (!access || !this.accessService.isOwner(access)) throw ProjectForbiddenException;
+    await this.assertAccess(id, userId, (access) => this.accessService.isOwner(access));
     return project;
   }
 
@@ -309,8 +338,8 @@ export class ProjectService {
     await this.getOwnedProjectOrThrow(id, userId);
 
     if (body.workspaceId) {
-      const ok = await this.projectRepository.isWorkspaceMember(body.workspaceId, userId);
-      if (!ok) throw WorkspaceNotAccessibleException;
+      const member = await this.projectRepository.findWorkspaceMember(body.workspaceId, userId);
+      if (!member) throw WorkspaceNotAccessibleException;
     }
 
     return this.projectRepository.update(id, body);
@@ -326,112 +355,54 @@ export class ProjectService {
     const project = await this.getOwnedProjectOrThrow(id, userId);
 
     const user = await this.sharedUserRepository.findUnique({ email: body.email });
-
     if (user) {
-      if (user.id === project.ownerId) throw CannotInviteOwnerException;
-      const existing = await this.projectRepository.findMember(id, user.id);
-      if (existing) throw ProjectMemberAlreadyExistsException;
-
-      try {
-        const member = await this.projectRepository.createMember({
-          projectId: id,
-          userId: user.id,
-          role: body.role,
-        });
-        return { member, invite: null };
-      } catch (e) {
-        if (e && typeof e === 'object' && 'code' in e && (e as { code?: string }).code === 'P2002') {
-          throw ProjectMemberAlreadyExistsException;
-        }
-        throw e;
-      }
+      const member = await this.addMember(project, user.id, body.role);
+      return { member, invite: null };
     }
 
-    const pending = await this.projectRepository.findPendingEmailInvite(id, body.email);
-    if (pending) {
-      // An expired pending invite must not block re-inviting — rotate it instead of throwing.
-      if (!isInviteExpired(pending)) throw ProjectMemberAlreadyExistsException;
-      const invite = await this.projectRepository.refreshInvite(pending.id, {
-        token: this.generateToken(),
-        expiresAt: addDays(new Date(), EMAIL_INVITE_TTL_DAYS),
-        role: body.role,
-      });
-      return { member: null, invite };
-    }
-
-    const invite = await this.projectRepository.createInvite({
-      projectId: id,
+    const invite = await this.inviteService.issueEmailInvite({
+      scope: { projectId: id },
       email: body.email,
       role: body.role,
-      token: this.generateToken(),
-      isLink: false,
       invitedBy: userId,
-      expiresAt: addDays(new Date(), EMAIL_INVITE_TTL_DAYS),
+      pendingError: ProjectMemberAlreadyExistsException,
     });
     return { member: null, invite };
   }
 
-  async getOrCreateProjectLink(id: string, body: { role?: WorkspaceRole }, userId: string) {
-    await this.getOwnedProjectOrThrow(id, userId);
-
-    const link = await this.ensureActiveLink(id, body.role, userId);
-    return {
-      token: link.token,
-      url: `${envConfig.FRONTEND_URL}/invite/${link.token}`,
-      role: link.role,
-    };
-  }
-
-  private async ensureActiveLink(
-    projectId: string,
-    role: WorkspaceRole | undefined,
-    userId: string,
-  ): Promise<Invite> {
-    let link = await this.projectRepository.findLinkInvite(projectId);
-    if (link) {
-      // Expired link → mint a fresh one by rotating token + expiry in place.
-      if (isInviteExpired(link)) {
-        return this.projectRepository.refreshInvite(link.id, {
-          token: this.generateToken(),
-          expiresAt: addDays(new Date(), LINK_INVITE_TTL_DAYS),
-          ...(role ? { role } : {}),
-        });
-      }
-      if (role && link.role !== role) {
-        link = await this.projectRepository.updateInviteRole(link.id, role);
-      }
-      return link;
-    }
+  private async addMember(
+    project: ProjectWithRelations,
+    memberUserId: string,
+    role: ProjectMemberRole,
+  ): Promise<ProjectMember> {
+    if (memberUserId === project.ownerId) throw CannotInviteOwnerException;
+    const existing = await this.projectRepository.findMember(project.id, memberUserId);
+    if (existing) throw ProjectMemberAlreadyExistsException;
 
     try {
-      return await this.projectRepository.createInvite({
-        projectId,
-        email: null,
-        role: role ?? 'COMMENTER',
-        token: this.generateToken(),
-        isLink: true,
-        invitedBy: userId,
-        expiresAt: addDays(new Date(), LINK_INVITE_TTL_DAYS),
-      });
-    } catch (e) {
-      // Lost the findFirst-then-create race: the partial unique index ("one pending link per project",
-      // see migration add_partial_unique_indexes) rejected the duplicate → reuse the winner's link.
-      if (isUniqueViolation(e)) {
-        const existing = await this.projectRepository.findLinkInvite(projectId);
-        if (existing) return existing;
-      }
-      throw e;
+      return await this.projectRepository.createMember({ projectId: project.id, userId: memberUserId, role });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw ProjectMemberAlreadyExistsException;
+      throw error;
     }
+  }
+
+  async getOrCreateProjectLink(id: string, body: CreateProjectLinkBodyType, userId: string) {
+    await this.getOwnedProjectOrThrow(id, userId);
+    return this.inviteService.getOrCreateLink({ projectId: id }, body.role, userId);
   }
 
   async listPendingInvites(id: string, userId: string) {
     await this.getOwnedProjectOrThrow(id, userId);
-    const data = await this.projectRepository.findPendingInvites(id);
+    const data = await this.inviteService.listPendingEmailInvites({ projectId: id });
     return { data };
   }
 
-  private generateToken() {
-    return randomBytes(18).toString('hex');
+  private async getModifiableMemberOrThrow(id: string, memberUserId: string, userId: string) {
+    await this.getOwnedProjectOrThrow(id, userId);
+    const member = await this.projectRepository.findMember(id, memberUserId);
+    if (!member) throw ProjectMemberNotFoundException;
+    return member;
   }
 
   async updateMemberRole(
@@ -440,16 +411,12 @@ export class ProjectService {
     body: UpdateProjectMemberRoleBodyType,
     userId: string,
   ) {
-    await this.getOwnedProjectOrThrow(id, userId);
-    const member = await this.projectRepository.findMember(id, memberUserId);
-    if (!member) throw ProjectMemberNotFoundException;
+    const member = await this.getModifiableMemberOrThrow(id, memberUserId, userId);
     return this.projectRepository.updateMemberRole(member.id, body.role);
   }
 
   async removeMember(id: string, memberUserId: string, userId: string) {
-    await this.getOwnedProjectOrThrow(id, userId);
-    const member = await this.projectRepository.findMember(id, memberUserId);
-    if (!member) throw ProjectMemberNotFoundException;
+    const member = await this.getModifiableMemberOrThrow(id, memberUserId, userId);
     await this.projectRepository.deleteMember(member.id);
     return { message: 'Member removed' };
   }

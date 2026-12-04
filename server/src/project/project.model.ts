@@ -1,9 +1,13 @@
 import {
+  CSS_LANGS,
   ProjectMemberRole,
   ProjectSourceType,
   ProjectVisibility,
 } from 'src/shared/constants/project.constants';
-import { PublicUserSchema as OwnerSchema } from 'src/shared/models/sharedUser.model';
+import { ListMetaSchema } from 'src/shared/models/pagination.model';
+import { PublicUserSchema } from 'src/shared/models/sharedUser.model';
+import { SlugSchema } from 'src/shared/models/slug.model';
+import { EffectiveRole } from 'src/shared/service/access.service';
 import z from 'zod';
 
 export const ProjectMemberSchema = z.object({
@@ -12,7 +16,7 @@ export const ProjectMemberSchema = z.object({
   userId: z.string().uuid(),
   role: z.enum(ProjectMemberRole),
   createdAt: z.date(),
-  user: OwnerSchema,
+  user: PublicUserSchema,
 });
 
 export const ProjectInvitableRoleSchema = z.enum([ProjectMemberRole.EDITOR, ProjectMemberRole.COMMENTER]);
@@ -87,10 +91,10 @@ export const ProjectSchema = z.object({
 });
 
 export const ProjectWithRelationsSchema = ProjectSchema.extend({
-  owner: OwnerSchema.nullable(),
+  owner: PublicUserSchema.nullable(),
   workspace: z.object({ id: z.string().uuid(), name: z.string(), slug: z.string() }).nullable(),
   members: z.array(ProjectMemberSchema),
-  myRole: z.enum(['OWNER', 'EDITOR', 'COMMENTER', 'NONE']).optional(),
+  myRole: z.enum(EffectiveRole).optional(),
   stats: z
     .object({
       open: z.number().int().nonnegative(),
@@ -113,13 +117,6 @@ export const ProjectListQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(100).default(24),
 });
 export type ProjectListQuery = z.infer<typeof ProjectListQuerySchema>;
-
-export const ListMetaSchema = z.object({
-  page: z.number().int().positive(),
-  limit: z.number().int().positive(),
-  total: z.number().int().nonnegative(),
-  hasMore: z.boolean(),
-});
 
 export const ProjectListResSchema = z.object({
   data: z.array(ProjectWithRelationsSchema),
@@ -163,11 +160,7 @@ export const ValidateSourceResSchema = z.object({
 export const CreateProjectBodySchema = z
   .object({
     name: z.string().min(1).max(150),
-    slug: z
-      .string()
-      .min(1)
-      .max(100)
-      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug may only contain lowercase letters, numbers, and hyphens'),
+    slug: SlugSchema,
     visibility: z.enum(ProjectVisibility).default(ProjectVisibility.PRIVATE),
     workspaceId: z.string().uuid().nullish(),
     sourceType: z.enum(ProjectSourceType),
@@ -175,7 +168,7 @@ export const CreateProjectBodySchema = z
     html: z.string().min(1).optional(),
     css: z.string().nullish(),
     scss: z.string().nullish(),
-    cssLang: z.enum(['css', 'scss']).nullish(),
+    cssLang: z.enum(CSS_LANGS).nullish(),
   })
   .strict()
   .superRefine((val, ctx) => {
@@ -208,11 +201,9 @@ export const UpdateProjectBodySchema = z
   })
   .strict();
 
-export type ProjectType = z.infer<typeof ProjectSchema>;
 export type CreateProjectBodyType = z.infer<typeof CreateProjectBodySchema>;
 export type UpdateProjectBodyType = z.infer<typeof UpdateProjectBodySchema>;
 export type InviteProjectMemberBodyType = z.infer<typeof InviteProjectMemberBodySchema>;
 export type UpdateProjectMemberRoleBodyType = z.infer<typeof UpdateProjectMemberRoleBodySchema>;
 export type CreateProjectLinkBodyType = z.infer<typeof CreateProjectLinkBodySchema>;
-export type ValidateSourceBodyType = z.infer<typeof ValidateSourceBodySchema>;
 export type ValidateSourceReason = z.infer<typeof ValidateSourceReasonSchema>;

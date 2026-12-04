@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { Invite, Prisma, Workspace, WorkspaceMember, WorkspaceRole } from 'generated/prisma/client';
+import type { Prisma, Workspace, WorkspaceMember } from 'generated/prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { WorkspaceRole } from 'src/shared/constants/workspace.constants';
 import { userPublicSelect } from 'src/shared/repository/select';
-import { NewOwnerNotMemberException } from './workspace.error';
 import type { WorkspaceListQuery } from './workspace.model';
+
+const WORKSPACE_PREVIEW_PROJECT_COUNT = 4;
 
 const workspaceInclude = {
   members: {
@@ -16,7 +18,7 @@ const workspaceInclude = {
   projects: {
     select: { id: true, slug: true, name: true, thumbnail: true },
     orderBy: { updatedAt: 'desc' },
-    take: 4,
+    take: WORKSPACE_PREVIEW_PROJECT_COUNT,
   },
 } satisfies Prisma.WorkspaceInclude;
 
@@ -41,18 +43,10 @@ export class WorkspaceRepository {
         description: data.description,
         ownerId: data.ownerId,
         members: {
-          create: { userId: data.ownerId, role: 'OWNER' },
+          create: { userId: data.ownerId, role: WorkspaceRole.OWNER },
         },
       },
       include: workspaceInclude,
-    });
-  }
-
-  findManyForUser(userId: string): Promise<WorkspaceWithMembers[]> {
-    return this.prismaService.workspace.findMany({
-      where: { members: { some: { userId } } },
-      include: workspaceInclude,
-      orderBy: { updatedAt: 'desc' },
     });
   }
 
@@ -110,16 +104,19 @@ export class WorkspaceRepository {
     workspaceId: string,
     currentOwnerId: string,
     newOwnerId: string,
-  ): Promise<WorkspaceWithMembers> {
+  ): Promise<WorkspaceWithMembers | null> {
     return this.prismaService.$transaction(async (tx) => {
       const targetMember = await tx.workspaceMember.findUnique({
         where: { workspaceId_userId: { workspaceId, userId: newOwnerId } },
       });
-      if (!targetMember) throw NewOwnerNotMemberException;
-      await tx.workspaceMember.update({ where: { id: targetMember.id }, data: { role: 'OWNER' } });
+      if (!targetMember) return null;
+      await tx.workspaceMember.update({
+        where: { id: targetMember.id },
+        data: { role: WorkspaceRole.OWNER },
+      });
       await tx.workspaceMember.update({
         where: { workspaceId_userId: { workspaceId, userId: currentOwnerId } },
-        data: { role: 'EDITOR' },
+        data: { role: WorkspaceRole.EDITOR },
       });
       return tx.workspace.update({
         where: { id: workspaceId },
@@ -139,71 +136,11 @@ export class WorkspaceRepository {
     return this.prismaService.workspaceMember.create({ data });
   }
 
-  upsertMember(data: { workspaceId: string; userId: string; role: WorkspaceRole }): Promise<WorkspaceMember> {
-    return this.prismaService.workspaceMember.upsert({
-      where: { workspaceId_userId: { workspaceId: data.workspaceId, userId: data.userId } },
-      create: data,
-      update: {},
-    });
-  }
-
   updateMemberRole(id: string, role: WorkspaceRole): Promise<WorkspaceMember> {
     return this.prismaService.workspaceMember.update({ where: { id }, data: { role } });
   }
 
   deleteMember(id: string): Promise<WorkspaceMember> {
     return this.prismaService.workspaceMember.delete({ where: { id } });
-  }
-
-  findLinkInvite(workspaceId: string): Promise<Invite | null> {
-    return this.prismaService.invite.findFirst({
-      where: { workspaceId, isLink: true, status: 'pending' },
-    });
-  }
-
-  findInviteByToken(token: string): Promise<Invite | null> {
-    return this.prismaService.invite.findUnique({ where: { token } });
-  }
-
-  findPendingEmailInvite(workspaceId: string, email: string): Promise<Invite | null> {
-    return this.prismaService.invite.findFirst({
-      where: { workspaceId, email, isLink: false, status: 'pending' },
-    });
-  }
-
-  findPendingInvites(workspaceId: string): Promise<Invite[]> {
-    return this.prismaService.invite.findMany({
-      where: { workspaceId, isLink: false, status: 'pending' },
-      orderBy: { createdAt: 'desc' },
-    });
-  }
-
-  createInvite(data: {
-    workspaceId: string;
-    email?: string | null;
-    role: WorkspaceRole;
-    token: string;
-    isLink: boolean;
-    invitedBy: string;
-    expiresAt: Date;
-  }): Promise<Invite> {
-    return this.prismaService.invite.create({ data });
-  }
-
-  updateInviteRole(id: string, role: WorkspaceRole): Promise<Invite> {
-    return this.prismaService.invite.update({ where: { id }, data: { role } });
-  }
-
-  // Rotate an expired invite in place (new token + expiry) instead of creating a second row — keeps the
-  // "one pending link per workspace" partial unique index satisfied.
-  refreshInvite(id: string, data: { token: string; expiresAt: Date; role?: WorkspaceRole }): Promise<Invite> {
-    return this.prismaService.invite.update({ where: { id }, data });
-  }
-
-  markInviteAccepted(id: string, acceptedUserId: string): Promise<Invite> {
-    return this.prismaService.invite.update({
-      where: { id },
-      data: { status: 'accepted', acceptedUserId, acceptedAt: new Date() },
-    });
   }
 }

@@ -1,4 +1,3 @@
-import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 export const BuildPromptBodySchema = z
@@ -9,5 +8,4 @@ export const BuildPromptBodySchema = z
   })
   .strict();
 
-export class BuildPromptBodyDTO extends createZodDto(BuildPromptBodySchema) {}
 export type BuildPromptBodyType = z.infer<typeof BuildPromptBodySchema>;

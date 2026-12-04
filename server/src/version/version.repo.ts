@@ -28,6 +28,27 @@ export interface CreateVersionData {
   autoApprove?: { reviewedById: string | null };
 }
 
+export interface VersionReview {
+  reviewedById: string;
+  reviewedAt: Date;
+  reviewNote?: string;
+}
+
+const MAX_VERSION_NUMBER_ATTEMPTS = 5;
+
+async function publishToProject(tx: Prisma.TransactionClient, version: VersionWithAuthors): Promise<void> {
+  if (!version.htmlUrl) return;
+  await tx.project.update({
+    where: { id: version.projectId },
+    data: {
+      prototypeUrl: version.htmlUrl,
+      cssUrl: version.cssUrl ?? null,
+      scssUrl: version.scssUrl ?? null,
+      cssLang: version.cssLang ?? null,
+    },
+  });
+}
+
 @Injectable()
 export class VersionRepository {
   constructor(private readonly prismaService: PrismaService) {}
@@ -49,7 +70,7 @@ export class VersionRepository {
   }
 
   async createNext(data: CreateVersionData): Promise<VersionWithAuthors> {
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < MAX_VERSION_NUMBER_ATTEMPTS; attempt++) {
       try {
         return await this.prismaService.$transaction((tx) => this.createNextTx(tx, data));
       } catch (e) {
@@ -63,10 +84,6 @@ export class VersionRepository {
     });
   }
 
-  // Allocate the next version number and create the row inside a caller-provided transaction. Extracted from
-  // createNext so the atomic-apply path (version row + usage increment + pin updates) can run in ONE outer
-  // transaction. The P2002 retry stays with the caller (createNext, or the apply loop) — a unique-number
-  // collision aborts the whole transaction, so it can only be retried by re-running the transaction.
   async createNextTx(tx: Prisma.TransactionClient, data: CreateVersionData): Promise<VersionWithAuthors> {
     const last = await tx.version.findFirst({
       where: { projectId: data.projectId },
@@ -90,39 +107,8 @@ export class VersionRepository {
       },
       include: versionInclude,
     });
-    if (data.autoApprove && version.htmlUrl) {
-      await tx.project.update({
-        where: { id: data.projectId },
-        data: {
-          prototypeUrl: version.htmlUrl,
-          cssUrl: version.cssUrl ?? null,
-          scssUrl: version.scssUrl ?? null,
-          cssLang: version.cssLang ?? null,
-        },
-      });
-    }
+    if (data.autoApprove) await publishToProject(tx, version);
     return version;
-  }
-
-  updateStatus(
-    id: string,
-    status: VersionStatus,
-    review?: { reviewedById: string; reviewedAt: Date; reviewNote?: string },
-  ): Promise<VersionWithAuthors> {
-    return this.prismaService.version.update({
-      where: { id },
-      data: {
-        status,
-        ...(review
-          ? {
-              reviewedById: review.reviewedById,
-              reviewedAt: review.reviewedAt,
-              reviewNote: review.reviewNote,
-            }
-          : {}),
-      },
-      include: versionInclude,
-    });
   }
 
   // DRAFT → REVIEW only when the row is still DRAFT (mirrors updateStatusIfInReview): a stale duplicate
@@ -140,10 +126,10 @@ export class VersionRepository {
     tx: Prisma.TransactionClient,
     id: string,
     status: VersionStatus,
-    review: { reviewedById: string; reviewedAt: Date; reviewNote?: string },
+    review: VersionReview,
   ): Promise<VersionWithAuthors | null> {
     const { count } = await tx.version.updateMany({
-      where: { id, status: 'REVIEW' },
+      where: { id, status: VersionStatus.REVIEW },
       data: {
         status,
         reviewedById: review.reviewedById,
@@ -155,32 +141,16 @@ export class VersionRepository {
     return tx.version.findUnique({ where: { id }, include: versionInclude });
   }
 
-  approveAndPublish(
-    id: string,
-    review: { reviewedById: string; reviewedAt: Date; reviewNote?: string },
-  ): Promise<VersionWithAuthors | null> {
+  approveAndPublish(id: string, review: VersionReview): Promise<VersionWithAuthors | null> {
     return this.prismaService.$transaction(async (tx) => {
       const version = await this.updateStatusIfInReview(tx, id, VersionStatus.APPROVED, review);
       if (!version) return null;
-      if (version.htmlUrl) {
-        await tx.project.update({
-          where: { id: version.projectId },
-          data: {
-            prototypeUrl: version.htmlUrl,
-            cssUrl: version.cssUrl ?? null,
-            scssUrl: version.scssUrl ?? null,
-            cssLang: version.cssLang ?? null,
-          },
-        });
-      }
+      await publishToProject(tx, version);
       return version;
     });
   }
 
-  denyIfInReview(
-    id: string,
-    review: { reviewedById: string; reviewedAt: Date; reviewNote?: string },
-  ): Promise<VersionWithAuthors | null> {
+  denyIfInReview(id: string, review: VersionReview): Promise<VersionWithAuthors | null> {
     return this.prismaService.$transaction((tx) =>
       this.updateStatusIfInReview(tx, id, VersionStatus.DENIED, review),
     );

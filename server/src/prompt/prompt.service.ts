@@ -25,7 +25,12 @@ type Retrieve = (text: string, k?: number, type?: string | null) => unknown[];
 const retrieveFixes = _retrieveFixes as Retrieve;
 const retrieveNegatives = _retrieveNegatives as Retrieve;
 
-const ERR = { notFound: PromptProjectNotFoundException, forbidden: PromptForbiddenException };
+const MIN_RETRIEVAL_TEXT_LENGTH = 8;
+const RETRIEVAL_LIMIT = 5;
+const PROMPT_ACCESS_ERRORS = {
+  notFound: PromptProjectNotFoundException,
+  forbidden: PromptForbiddenException,
+};
 
 @Injectable()
 export class PromptService {
@@ -35,46 +40,63 @@ export class PromptService {
     private readonly accessService: AccessService,
   ) {}
 
-  async signals(projectId: string, userId?: string) {
-    await this.accessService.resolveOrThrow(projectId, userId, (a) => this.accessService.canView(a), ERR);
+  async getSignals(projectId: string, userId?: string) {
+    await this.accessService.resolveOrThrow(
+      projectId,
+      userId,
+      (access) => this.accessService.canView(access),
+      PROMPT_ACCESS_ERRORS,
+    );
     const pins = await this.pinRepo.findManyByProject(projectId);
     return {
       tagGroups: TAG_GROUPS,
-      pins: pins.map(toPinView).map((v) => {
-        const rt = routeType(v);
-        const rc = routeTypeConfidence(v);
-        const text = (v.text || '').trim();
+      pins: pins.map(toPinView).map((pinView) => {
+        const routedType = routeType(pinView);
+        const routeConfidence = routeTypeConfidence(pinView);
+        const text = (pinView.text || '').trim();
+        const isRetrievable = text.length >= MIN_RETRIEVAL_TEXT_LENGTH;
         return {
-          pin_id: v.pin_id,
-          routeType: rt,
-          confidence: rc.confidence,
-          confidenceReason: rc.reason,
-          clarity: pinClarity(v),
-          similar: text.length >= 8 ? retrieveFixes(text, 5, rt).length : 0,
-          negatives: text.length >= 8 ? retrieveNegatives(text, 5, rt).length : 0,
-          suggested: suggestTags(v),
-          auto: autoTags(v),
+          pin_id: pinView.pin_id,
+          routeType: routedType,
+          confidence: routeConfidence.confidence,
+          confidenceReason: routeConfidence.reason,
+          clarity: pinClarity(pinView),
+          similar: isRetrievable ? retrieveFixes(text, RETRIEVAL_LIMIT, routedType).length : 0,
+          negatives: isRetrievable ? retrieveNegatives(text, RETRIEVAL_LIMIT, routedType).length : 0,
+          suggested: suggestTags(pinView),
+          auto: autoTags(pinView),
         };
       }),
     };
   }
 
   async build(projectId: string, body: BuildPromptBodyType, userId?: string) {
-    await this.accessService.resolveOrThrow(projectId, userId, (a) => this.accessService.canView(a), ERR);
+    await this.accessService.resolveOrThrow(
+      projectId,
+      userId,
+      (access) => this.accessService.canView(access),
+      PROMPT_ACCESS_ERRORS,
+    );
     const project = await this.projectRepo.findById(projectId);
     if (!project) throw PromptProjectNotFoundException;
 
-    const views = (await this.pinRepo.findManyByProject(projectId)).map(toPinView);
+    const pinViews = (await this.pinRepo.findManyByProject(projectId)).map(toPinView);
     const pinTags = body.pinTags || {};
     const prompt =
-      buildPrompt(toProjectView(project), views, body.pinIds, new Set(body.commentIds || []), '', pinTags) ||
-      '';
-    const selViews = views.filter((v) => body.pinIds.includes(v.pin_id));
-    const score = selViews.length ? scorePrompt(selViews, pinTags) : null;
+      buildPrompt(
+        toProjectView(project),
+        pinViews,
+        body.pinIds,
+        new Set(body.commentIds || []),
+        '',
+        pinTags,
+      ) || '';
+    const selectedViews = pinViews.filter((pinView) => body.pinIds.includes(pinView.pin_id));
+    const score = selectedViews.length ? scorePrompt(selectedViews, pinTags) : null;
     const perPin: Record<string, number> = {};
-    for (const v of selViews) {
-      const s = scorePrompt([v], pinTags) as { overall: number } | null;
-      if (s) perPin[v.pin_id] = s.overall;
+    for (const pinView of selectedViews) {
+      const pinScore = scorePrompt([pinView], pinTags) as { overall: number } | null;
+      if (pinScore) perPin[pinView.pin_id] = pinScore.overall;
     }
     return {
       prompt,

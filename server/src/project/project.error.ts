@@ -18,10 +18,6 @@ export const WorkspaceEditorRoleRequiredException = new ForbiddenException(
   'You need the EDITOR or OWNER role in this workspace to create projects in it',
 );
 
-export const ProjectMemberUserNotFoundException = new UnprocessableEntityException([
-  { message: 'No user found with this email', path: 'email' },
-]);
-
 export const ProjectMemberAlreadyExistsException = new UnprocessableEntityException([
   { message: 'User is already a member of the project', path: 'email' },
 ]);

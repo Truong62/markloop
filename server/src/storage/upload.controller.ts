@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ActiveUser } from 'src/shared/decorators/activeUser.decorator';
 import { OptionalAuth } from 'src/shared/decorators/optionalAuth.decorator';
@@ -14,15 +14,8 @@ export class UploadController {
 
   @Post()
   async uploadImage(@Body() body: UploadImageBodyDTO): Promise<{ url: string }> {
-    try {
-      const url = await this.storageService.uploadImage(body.dataUrl);
-      return { url };
-    } catch (e) {
-      if (e instanceof Error && /dataUrl|image type/.test(e.message)) {
-        throw new BadRequestException(e.message);
-      }
-      throw e;
-    }
+    const url = await this.storageService.uploadImage(body.dataUrl);
+    return { url };
   }
 
   @Post('presign')

@@ -12,5 +12,3 @@ export const AcceptInviteResSchema = z.object({
   projectId: z.string().uuid().nullable(),
   slug: z.string().nullable(),
 });
-
-export type AcceptInviteBodyType = z.infer<typeof AcceptInviteBodySchema>;

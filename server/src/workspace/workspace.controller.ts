@@ -1,10 +1,9 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ZodSerializerDto } from 'nestjs-zod';
 import { MessageResDTO } from 'src/auth/auth.dto';
+import { AcceptInviteBodyDTO, AcceptInviteResDTO } from 'src/invite/invite.dto';
 import { ActiveUser } from 'src/shared/decorators/activeUser.decorator';
 import {
-  AcceptInviteBodyDTO,
-  AcceptInviteResDTO,
   CreateLinkBodyDTO,
   CreateWorkspaceBodyDTO,
   InviteMemberBodyDTO,

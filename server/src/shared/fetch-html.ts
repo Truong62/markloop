@@ -8,25 +8,25 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 4;
 
 function isBlockedIp(ip: string): boolean {
-  const v = net.isIP(ip);
-  if (v === 4) {
-    const p = ip.split('.').map(Number);
-    if (p[0] === 10) return true;
-    if (p[0] === 127) return true;
-    if (p[0] === 0) return true;
-    if (p[0] === 169 && p[1] === 254) return true;
-    if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
-    if (p[0] === 192 && p[1] === 168) return true;
-    if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true;
+  const ipVersion = net.isIP(ip);
+  if (ipVersion === 4) {
+    const octets = ip.split('.').map(Number);
+    if (octets[0] === 10) return true;
+    if (octets[0] === 127) return true;
+    if (octets[0] === 0) return true;
+    if (octets[0] === 169 && octets[1] === 254) return true;
+    if (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) return true;
+    if (octets[0] === 192 && octets[1] === 168) return true;
+    if (octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127) return true;
     return false;
   }
-  if (v === 6) {
+  if (ipVersion === 6) {
     const lower = ip.toLowerCase();
     if (lower === '::1' || lower === '::') return true;
     if (lower.startsWith('fe80')) return true;
     if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
-    const m = lower.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (m) return isBlockedIp(m[1]);
+    const mappedIpv4 = lower.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mappedIpv4) return isBlockedIp(mappedIpv4[1]);
     return false;
   }
   return true;
@@ -49,12 +49,11 @@ const ssrfGuardedLookup = (
 ): void => {
   dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return callback(err, '', 4);
-    const records = addresses;
-    if (!records.length || records.some((r) => isBlockedIp(r.address))) {
+    if (!addresses.length || addresses.some((record) => isBlockedIp(record.address))) {
       return callback(Object.assign(new Error('Blocked by SSRF guard'), { code: 'EACCES' }), '', 4);
     }
-    if (options.all) return callback(null, records);
-    callback(null, records[0].address, records[0].family);
+    if (options.all) return callback(null, addresses);
+    callback(null, addresses[0].address, addresses[0].family);
   });
 };
 
@@ -108,55 +107,47 @@ const OWN_STORAGE_ORIGINS: ReadonlySet<string> = new Set(
   }),
 );
 
-function isOwnStorageUrl(urlStr: string): boolean {
-  if (OWN_STORAGE_ORIGINS.size === 0) return false;
+export function tryParseUrl(value: string, base?: string): URL | null {
   try {
-    return OWN_STORAGE_ORIGINS.has(new URL(urlStr).origin);
+    return new URL(value, base);
   } catch {
-    return false;
+    return null;
+  }
+}
+
+async function fetchOnce(url: string, isOwnStorage: boolean): Promise<UndiciResponse | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await undiciFetch(url, {
+      redirect: 'manual',
+      signal: controller.signal,
+      dispatcher: isOwnStorage ? ownStorageAgent : externalAgent,
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 export async function fetchHtml(urlStr: string): Promise<string | null> {
   let current = urlStr;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    let url: URL;
-    try {
-      url = new URL(current);
-    } catch {
-      return null;
-    }
-    if (!isSafeScheme(url)) return null;
-    const ownStorage = isOwnStorageUrl(current);
-    if (!ownStorage && isBlockedHostname(url.hostname)) return null;
+    const url = tryParseUrl(current);
+    if (!url || !isSafeScheme(url)) return null;
+    const isOwnStorage = OWN_STORAGE_ORIGINS.has(url.origin);
+    if (!isOwnStorage && isBlockedHostname(url.hostname)) return null;
 
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
-    let res: UndiciResponse;
-    try {
-      res = await undiciFetch(current, {
-        redirect: 'manual',
-        signal: ctrl.signal,
-        dispatcher: ownStorage ? ownStorageAgent : externalAgent,
-      });
-    } catch {
-      clearTimeout(timer);
-      return null;
-    }
-    clearTimeout(timer);
+    const res = await fetchOnce(current, isOwnStorage);
+    if (!res) return null;
+    const isRedirect = res.status >= 300 && res.status < 400;
+    if (!isRedirect) return res.ok ? readCapped(res) : null;
 
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get('location');
-      if (!loc) return null;
-      try {
-        current = new URL(loc, current).href;
-      } catch {
-        return null;
-      }
-      continue;
-    }
-    if (!res.ok) return null;
-    return readCapped(res);
+    const location = res.headers.get('location');
+    const nextUrl = location ? tryParseUrl(location, current) : null;
+    if (!nextUrl) return null;
+    current = nextUrl.href;
   }
   return null;
 }

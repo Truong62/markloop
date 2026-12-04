@@ -1,12 +1,4 @@
-import { fetchHtml } from './fetch-html';
-
-function absolutize(value: string, base: string): string | null {
-  try {
-    return new URL(value, base).href;
-  } catch {
-    return null;
-  }
-}
+import { fetchHtml, tryParseUrl } from './fetch-html';
 
 export function extractOgImage(html: string, baseUrl: string): string | null {
   const metaRe = /<meta\b[^>]*>/gi;
@@ -17,10 +9,10 @@ export function extractOgImage(html: string, baseUrl: string): string | null {
     if (!which) continue;
     const content = tag[0].match(/content\s*=\s*(["'])(.*?)\1/i)?.[2]?.trim();
     if (!content) continue;
-    const abs = absolutize(content, baseUrl);
-    if (!abs || !/^https?:/i.test(abs)) continue;
-    if (/^og:image$/i.test(which[2])) return abs;
-    twitter = twitter ?? abs;
+    const imageUrl = tryParseUrl(content, baseUrl)?.href;
+    if (!imageUrl || !/^https?:/i.test(imageUrl)) continue;
+    if (/^og:image$/i.test(which[2])) return imageUrl;
+    twitter = twitter ?? imageUrl;
   }
   return twitter;
 }
