@@ -6,12 +6,28 @@ import { request } from 'undici';
 
 const LEMON_API = 'https://api.lemonsqueezy.com/v1';
 
+export const LEMON_STATUS_EXPIRED = 'expired';
+
+type LemonSubscriptionPayload = {
+  meta?: { custom_data?: Record<string, string> };
+  data?: {
+    id?: string;
+    attributes?: {
+      status?: string;
+      customer_id?: number | string;
+      variant_id?: number | string;
+      renews_at?: string | null;
+      ends_at?: string | null;
+      cancelled?: boolean;
+    };
+  };
+};
+
 const TIER_VARIANT_ENV: Record<string, string | undefined> = {
   [PlanTier.PRO]: envConfig.LEMON_VARIANT_PRO,
   [PlanTier.MAX]: envConfig.LEMON_VARIANT_MAX,
 };
 
-// Lemon Squeezy status → our SubscriptionStatus (mapped in BillingService; kept as raw string here).
 export interface LemonSubscription {
   subscriptionId: string;
   customerId: string;
@@ -32,15 +48,11 @@ export interface LemonOrder {
   custom: Record<string, string>;
 }
 
-// A subscription invoice: fires for renewals AND for the prorated charge Lemon bills immediately when
-// changing tier mid-cycle (updateVariant). billingReason distinguishes "initial" (already recorded via
-// the order_created webhook — must be skipped to avoid double counting) from "renewal" / "updated".
 export interface LemonInvoice {
   invoiceId: string;
   subscriptionId: string;
-  total: number; // cents
+  total: number;
   currency: string;
-  status: string;
   billingReason: string | null;
 }
 
@@ -54,7 +66,7 @@ export class LemonService {
     return new ServiceUnavailableException('Payment provider request failed — please try again later.');
   }
 
-  get enabled(): boolean {
+  get isEnabled(): boolean {
     return Boolean(envConfig.LEMON_API_KEY && envConfig.LEMON_STORE_ID);
   }
 
@@ -71,21 +83,20 @@ export class LemonService {
     return null;
   }
 
-  private require(): { apiKey: string; storeId: string } {
+  private requireCredentials(): { apiKey: string; storeId: string } {
     if (!envConfig.LEMON_API_KEY || !envConfig.LEMON_STORE_ID) {
       throw new ServiceUnavailableException('Lemon Squeezy is not configured');
     }
     return { apiKey: envConfig.LEMON_API_KEY, storeId: envConfig.LEMON_STORE_ID };
   }
 
-  // Create a checkout overlay/redirect. custom data is attached so the webhook knows the entity (like Stripe metadata).
   async createCheckout(params: {
     variantId: string;
     email?: string;
     redirectUrl: string;
     custom: Record<string, string>;
   }): Promise<string> {
-    const { apiKey, storeId } = this.require();
+    const { apiKey, storeId } = this.requireCredentials();
 
     const body = {
       data: {
@@ -126,8 +137,6 @@ export class LemonService {
     return url;
   }
 
-  // Create a discount code. Users redeem it themselves by typing it into Lemon's hosted checkout overlay —
-  // Lemon validates/applies/tracks redemptions server-side, so there is no local discount-application logic.
   async createDiscount(params: {
     name: string;
     code: string;
@@ -139,7 +148,7 @@ export class LemonService {
     expiresAt?: Date;
     variantIds?: string[];
   }): Promise<{ id: string; code: string }> {
-    const { storeId } = this.require();
+    const { storeId } = this.requireCredentials();
     const body = {
       data: {
         type: 'discounts',
@@ -173,7 +182,7 @@ export class LemonService {
   async listDiscounts(): Promise<
     Array<{ id: string; name: string; code: string; amount: number; amountType: string; timesUsed: number }>
   > {
-    const { storeId } = this.require();
+    const { storeId } = this.requireCredentials();
     const json = (await this.apiRequest(`/discounts?filter[store_id]=${storeId}`, 'GET')) as {
       data?: Array<{
         id: string;
@@ -200,7 +209,7 @@ export class LemonService {
     body?: unknown,
     options?: { treat404AsNull?: boolean },
   ): Promise<unknown> {
-    const { apiKey } = this.require();
+    const { apiKey } = this.requireCredentials();
     const res = await request(`${LEMON_API}${path}`, {
       method,
       headers: {
@@ -210,7 +219,6 @@ export class LemonService {
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    // 404 = subscription no longer exists on Lemon (caller distinguishes this from transient 5xx/429 errors, which still throw).
     if (res.statusCode === 404 && options?.treat404AsNull) {
       await res.body.dump();
       return null;
@@ -218,7 +226,6 @@ export class LemonService {
     if (res.statusCode >= 300) {
       throw this.upstreamError(`${method} ${path}`, res.statusCode, await res.body.text());
     }
-    // DELETE returns an empty body in some cases → wrap in try.
     try {
       return await res.body.json();
     } catch {
@@ -226,27 +233,11 @@ export class LemonService {
     }
   }
 
-  // Fetch the REAL status of a subscription from Lemon (source of truth). Used by the reconciliation cron
-  // when a subscription_expired webhook is suspected dropped. Returns null if gone from Lemon (404) → caller treats as expired.
   async fetchSubscription(subscriptionId: string): Promise<LemonSubscription | null> {
     const json = (await this.apiRequest(`/subscriptions/${subscriptionId}`, 'GET', undefined, {
       treat404AsNull: true,
-    })) as {
-      data?: {
-        id?: string;
-        attributes?: {
-          status?: string;
-          customer_id?: number | string;
-          variant_id?: number | string;
-          renews_at?: string | null;
-          ends_at?: string | null;
-          cancelled?: boolean;
-        };
-      };
-    } | null;
+    })) as LemonSubscriptionPayload | null;
     if (!json?.data?.id || !json.data.attributes) return null;
-    // GET does not return custom_data (only webhooks do) → leave empty; syncFromLemon falls back to looking up
-    // the entity by subscriptionId from the existing record, so custom is not needed here.
     return this.parseSubscription({ data: json.data, meta: {} });
   }
 
@@ -258,14 +249,14 @@ export class LemonService {
     return json?.data?.attributes?.urls?.customer_portal ?? null;
   }
 
-  // Is there still a "live" subscription on Lemon for this email (any status except 'expired')? Used to block
-  // duplicate purchases when local has not yet synced the webhook. filter[user_email] is Lemon's official filter.
   async hasLiveSubscription(email: string): Promise<boolean> {
     const json = (await this.apiRequest(
       `/subscriptions?filter[user_email]=${encodeURIComponent(email)}`,
       'GET',
     )) as { data?: Array<{ attributes?: { status?: string } }> } | null;
-    return (json?.data ?? []).some((s) => s.attributes?.status && s.attributes.status !== 'expired');
+    return (json?.data ?? []).some(
+      (s) => s.attributes?.status && s.attributes.status !== LEMON_STATUS_EXPIRED,
+    );
   }
 
   // Change plan (Pro↔Max): PATCH variant_id. Lemon auto-prorates the difference.
@@ -279,55 +270,38 @@ export class LemonService {
     });
   }
 
-  // Cancel (DELETE = cancel at period end, still usable until ends_at) or resume (PATCH cancelled:false).
-  async setCancelled(subscriptionId: string, cancelled: boolean): Promise<void> {
-    if (cancelled) {
-      await this.apiRequest(`/subscriptions/${subscriptionId}`, 'DELETE');
-    } else {
-      await this.apiRequest(`/subscriptions/${subscriptionId}`, 'PATCH', {
-        data: { type: 'subscriptions', id: String(subscriptionId), attributes: { cancelled: false } },
-      });
-    }
+  async cancelAtPeriodEnd(subscriptionId: string): Promise<void> {
+    await this.apiRequest(`/subscriptions/${subscriptionId}`, 'DELETE');
   }
 
-  // Lemon signs webhooks with HMAC-SHA256 (x-signature header) over the raw body.
+  async resume(subscriptionId: string): Promise<void> {
+    await this.apiRequest(`/subscriptions/${subscriptionId}`, 'PATCH', {
+      data: { type: 'subscriptions', id: String(subscriptionId), attributes: { cancelled: false } },
+    });
+  }
+
   verifySignature(payload: Buffer, signature: string | undefined): boolean {
     if (!envConfig.LEMON_WEBHOOK_SECRET || !signature) return false;
     const digest = createHmac('sha256', envConfig.LEMON_WEBHOOK_SECRET).update(payload).digest('hex');
-    const a = Buffer.from(digest, 'utf8');
-    const b = Buffer.from(signature, 'utf8');
-    if (a.length !== b.length) return false;
-    return timingSafeEqual(a, b);
+    const expectedDigest = Buffer.from(digest, 'utf8');
+    const receivedSignature = Buffer.from(signature, 'utf8');
+    if (expectedDigest.length !== receivedSignature.length) return false;
+    return timingSafeEqual(expectedDigest, receivedSignature);
   }
 
-  // Parse subscription_* webhook payload → canonical shape.
   parseSubscription(payload: unknown): LemonSubscription | null {
-    const body = payload as {
-      meta?: { event_name?: string; custom_data?: Record<string, string> };
-      data?: {
-        id?: string;
-        attributes?: {
-          status?: string;
-          customer_id?: number | string;
-          variant_id?: number | string;
-          renews_at?: string | null;
-          ends_at?: string | null;
-          cancelled?: boolean;
-        };
-      };
-    };
+    const body = payload as LemonSubscriptionPayload;
     const attr = body.data?.attributes;
     if (!body.data?.id || !attr) return null;
 
     return {
       subscriptionId: String(body.data.id),
       customerId: String(attr.customer_id ?? ''),
-      status: attr.status ?? 'expired',
+      status: attr.status ?? LEMON_STATUS_EXPIRED,
       variantId: String(attr.variant_id ?? ''),
       renewsAt: attr.renews_at ?? null,
       endsAt: attr.ends_at ?? null,
       cancelled: attr.cancelled ?? false,
-      // custom_data lives under meta (Lemon puts custom checkout data here when sending webhooks).
       custom: body.meta?.custom_data ?? {},
     };
   }
@@ -337,7 +311,6 @@ export class LemonService {
     return body.meta?.event_name ?? null;
   }
 
-  // Parse subscription_payment_success / subscription_payment_failed webhook payload (a "subscription-invoices" resource).
   parseInvoice(payload: unknown): LemonInvoice | null {
     const body = payload as {
       data?: {
@@ -346,7 +319,6 @@ export class LemonService {
           subscription_id?: number | string;
           total?: number;
           currency?: string;
-          status?: string;
           billing_reason?: string;
         };
       };
@@ -358,7 +330,6 @@ export class LemonService {
       subscriptionId: String(attr.subscription_id),
       total: attr.total ?? 0,
       currency: (attr.currency ?? 'usd').toLowerCase(),
-      status: attr.status ?? 'paid',
       billingReason: attr.billing_reason ?? null,
     };
   }

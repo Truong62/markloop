@@ -18,6 +18,9 @@ const TIER_PRICE_ENV: Record<string, string | undefined> = {
   [PlanTier.MAX]: envConfig.STRIPE_PRICE_MAX,
 };
 
+const LIVE_SUBSCRIPTION_STATUSES = ['active', 'trialing', 'past_due'];
+const SUBSCRIPTION_LOOKUP_LIMIT = 10;
+
 @Injectable()
 export class StripeService {
   private readonly client: StripeClient | null;
@@ -26,11 +29,11 @@ export class StripeService {
     this.client = envConfig.STRIPE_SECRET_KEY ? new Stripe(envConfig.STRIPE_SECRET_KEY) : null;
   }
 
-  get enabled(): boolean {
+  get isEnabled(): boolean {
     return this.client !== null;
   }
 
-  private require(): StripeClient {
+  private requireClient(): StripeClient {
     if (!this.client) throw new ServiceUnavailableException('Stripe is not configured');
     return this.client;
   }
@@ -48,7 +51,7 @@ export class StripeService {
     cancelUrl: string;
     metadata: Record<string, string>;
   }): Promise<string> {
-    const session = await this.require().checkout.sessions.create({
+    const session = await this.requireClient().checkout.sessions.create({
       mode: 'subscription',
       line_items: [{ price: params.priceId, quantity: params.quantity }],
       customer: params.customerId,
@@ -64,7 +67,7 @@ export class StripeService {
   }
 
   async createPortalSession(customerId: string, returnUrl: string): Promise<string> {
-    const session = await this.require().billingPortal.sessions.create({
+    const session = await this.requireClient().billingPortal.sessions.create({
       customer: customerId,
       return_url: returnUrl,
     });
@@ -75,29 +78,41 @@ export class StripeService {
     if (!envConfig.STRIPE_WEBHOOK_SECRET) {
       throw new ServiceUnavailableException('STRIPE_WEBHOOK_SECRET is not configured');
     }
-    return this.require().webhooks.constructEvent(payload, signature, envConfig.STRIPE_WEBHOOK_SECRET);
+    return this.requireClient().webhooks.constructEvent(payload, signature, envConfig.STRIPE_WEBHOOK_SECRET);
+  }
+
+  extractInvoiceSubscriptionId(invoice: StripeInvoice): string | null {
+    const invoiceShape = invoice as unknown as {
+      subscription?: string | { id?: string };
+      parent?: { subscription_details?: { subscription?: string | { id?: string } } };
+    };
+    const candidate = invoiceShape.subscription ?? invoiceShape.parent?.subscription_details?.subscription;
+    if (typeof candidate === 'string') return candidate;
+    if (candidate && typeof candidate.id === 'string') return candidate.id;
+    return null;
   }
 
   async getSubscription(subscriptionId: string): Promise<StripeSubscription> {
-    return this.require().subscriptions.retrieve(subscriptionId);
+    return this.requireClient().subscriptions.retrieve(subscriptionId);
   }
 
-  // Cancel at period end — Stripe counterpart of LemonService.setCancelled(id, true).
   async cancelAtPeriodEnd(subscriptionId: string): Promise<void> {
-    await this.require().subscriptions.update(subscriptionId, { cancel_at_period_end: true });
+    await this.requireClient().subscriptions.update(subscriptionId, { cancel_at_period_end: true });
   }
 
-  // True if Stripe (the source of truth) shows a live subscription for this customer/email. Used to close the
-  // window where a local record hasn't caught up to a just-completed checkout, preventing a double subscription.
   async hasLiveSubscription(params: { customerId?: string; email?: string }): Promise<boolean> {
-    const client = this.require();
+    const client = this.requireClient();
     let customerId = params.customerId;
     if (!customerId && params.email) {
       const customers = await client.customers.list({ email: params.email, limit: 1 });
       customerId = customers.data[0]?.id;
     }
     if (!customerId) return false;
-    const subs = await client.subscriptions.list({ customer: customerId, status: 'all', limit: 10 });
-    return subs.data.some((s) => ['active', 'trialing', 'past_due'].includes(s.status));
+    const subs = await client.subscriptions.list({
+      customer: customerId,
+      status: 'all',
+      limit: SUBSCRIPTION_LOOKUP_LIMIT,
+    });
+    return subs.data.some((s) => LIVE_SUBSCRIPTION_STATUSES.includes(s.status));
   }
 }

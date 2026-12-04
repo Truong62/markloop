@@ -26,7 +26,7 @@ export class FeatureRequestService {
   async create(userId: string, body: CreateFeatureRequestBodyType) {
     const [{ tier }, history] = await Promise.all([
       this.planService.resolveContext(userId),
-      this.featureRequestRepository.userHistory(userId),
+      this.featureRequestRepository.findCreatedAtByUser(userId),
     ]);
 
     const quota = checkFeatureRequestQuota(tier, history, new Date());

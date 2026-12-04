@@ -1,8 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from 'generated/prisma/client';
+import type { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { isUniqueViolation } from 'src/shared/prisma-error.helper';
 import { keyToPublicUrl } from 'src/storage/object-url';
-import type { FeatureRequestCommentType, FeatureRequestItemType } from './feature-request.model';
+import type {
+  CreateFeatureRequestBodyType,
+  FeatureRequestCommentType,
+  FeatureRequestDetailType,
+  FeatureRequestItemType,
+  VoteResType,
+} from './feature-request.model';
 
 const authorSelect = { id: true, name: true, avatar: true } satisfies Prisma.UserSelect;
 
@@ -69,7 +76,7 @@ export class FeatureRequestRepository {
     return rows.map(toItem);
   }
 
-  async getById(id: string, userId: string) {
+  async getById(id: string, userId: string): Promise<FeatureRequestDetailType | null> {
     const row: DetailRow | null = await this.prismaService.featureRequest.findFirst({
       where: { id, isPublished: true },
       include: detailInclude(userId),
@@ -78,10 +85,7 @@ export class FeatureRequestRepository {
     return { ...toItem(row), comments: row.comments.map(toComment) };
   }
 
-  async create(
-    userId: string,
-    data: { title: string; description: string; images?: string[] },
-  ): Promise<FeatureRequestItemType> {
+  async create(userId: string, data: CreateFeatureRequestBodyType): Promise<FeatureRequestItemType> {
     const row = await this.prismaService.featureRequest.create({
       data: {
         userId,
@@ -94,7 +98,7 @@ export class FeatureRequestRepository {
     return toItem(row);
   }
 
-  userHistory(userId: string): Promise<{ createdAt: Date }[]> {
+  findCreatedAtByUser(userId: string): Promise<{ createdAt: Date }[]> {
     return this.prismaService.featureRequest.findMany({
       where: { userId },
       select: { createdAt: true },
@@ -106,19 +110,18 @@ export class FeatureRequestRepository {
     return count > 0;
   }
 
-  async toggleVote(requestId: string, userId: string): Promise<{ voted: boolean; voteCount: number }> {
+  async toggleVote(requestId: string, userId: string): Promise<VoteResType> {
     const existing = await this.prismaService.featureRequestVote.findUnique({
       where: { requestId_userId: { requestId, userId } },
     });
     if (existing) {
       await this.prismaService.featureRequestVote.delete({ where: { id: existing.id } });
     } else {
-      // Unique [requestId, userId] makes a concurrent double-submit a no-op instead of a second vote.
-      await this.prismaService.featureRequestVote.create({ data: { requestId, userId } }).catch((error) => {
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
-          throw error;
-        }
-      });
+      await this.prismaService.featureRequestVote
+        .create({ data: { requestId, userId } })
+        .catch((error: unknown) => {
+          if (!isUniqueViolation(error)) throw error;
+        });
     }
     const voteCount = await this.prismaService.featureRequestVote.count({ where: { requestId } });
     return { voted: !existing, voteCount };

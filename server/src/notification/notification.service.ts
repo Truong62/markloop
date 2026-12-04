@@ -1,13 +1,35 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { RealtimeGateway } from 'src/realtime/realtime.gateway';
 import { NotificationType } from 'src/shared/constants/notification.constants';
+import { AGENT_AUTHOR_NAME } from 'src/shared/constants/pin.constants';
 import { SharedUserRepository } from 'src/shared/repository/sharedUser.repo';
 import { EmailService } from 'src/shared/service/email.service';
 import { NotificationNotFoundException } from './notification.error';
 import type { NotificationListQueryType, NotificationListResType } from './notification.model';
 import { NotificationRepository, type NotificationWithRefs } from './notification.repo';
 
+const UNKNOWN_ACTOR_NAME = 'Ai đó';
+const MENTION_SNIPPET_MAX_LENGTH = 140;
+
 type DisplayActor = { authorId: string | null; authorName: string | null };
+
+interface NotificationEvent {
+  type: NotificationType;
+  projectId: string;
+  pinId: string;
+  displayActor: DisplayActor;
+  actorUserId: string | null;
+}
+
+interface ProjectAudienceNotification extends NotificationEvent {
+  excludedUserIds: string[];
+  extraRecipientIds?: string[];
+}
+
+interface NotificationDelivery extends NotificationEvent {
+  recipientUserIds: string[];
+  shouldEmailOffline: boolean;
+}
 
 @Injectable()
 export class NotificationService {
@@ -29,13 +51,13 @@ export class NotificationService {
   }
 
   async markRead(id: string, userId: string) {
-    if (!(await this.notificationRepository.exists(id, userId))) throw NotificationNotFoundException;
+    if (!(await this.notificationRepository.isOwnedByUser(id, userId))) throw NotificationNotFoundException;
     await this.notificationRepository.markRead(id, userId);
     return { message: 'Notification marked as read' };
   }
 
   async markUnread(id: string, userId: string) {
-    if (!(await this.notificationRepository.exists(id, userId))) throw NotificationNotFoundException;
+    if (!(await this.notificationRepository.isOwnedByUser(id, userId))) throw NotificationNotFoundException;
     await this.notificationRepository.markUnread(id, userId);
     return { message: 'Notification marked as unread' };
   }
@@ -45,13 +67,19 @@ export class NotificationService {
     return { message: 'All notifications marked as read' };
   }
 
-  // excludeUserIds: skip users who already got MENTIONED (avoid duplicate "new feedback" + "mentioned").
   dispatchPinCreated(
     pin: { id: string; projectId: string; authorId: string | null; authorName: string | null },
     actorUserId: string,
     excludeUserIds: string[] = [],
   ): void {
-    void this.dispatch(NotificationType.PIN_CREATED, pin.projectId, pin.id, pin, actorUserId, excludeUserIds);
+    void this.notifyProjectAudience({
+      type: NotificationType.PIN_CREATED,
+      projectId: pin.projectId,
+      pinId: pin.id,
+      displayActor: pin,
+      actorUserId,
+      excludedUserIds: excludeUserIds,
+    });
   }
 
   dispatchCommentCreated(
@@ -60,20 +88,17 @@ export class NotificationService {
     actorUserId: string,
     excludeUserIds: string[] = [],
   ): void {
-    // The pin author may not be a project member (public projects) — union them in so they still hear
-    // about replies on their own pin. deliver() dedupes and drops the actor themself.
-    void this.dispatch(
-      NotificationType.COMMENT_CREATED,
-      pin.projectId,
-      pin.id,
-      comment,
+    void this.notifyProjectAudience({
+      type: NotificationType.COMMENT_CREATED,
+      projectId: pin.projectId,
+      pinId: pin.id,
+      displayActor: comment,
       actorUserId,
-      excludeUserIds,
-      pin.authorId ? [pin.authorId] : [],
-    );
+      excludedUserIds: excludeUserIds,
+      extraRecipientIds: pin.authorId ? [pin.authorId] : [],
+    });
   }
 
-  // @mention: notify only the mentioned users + email them when offline (high-signal).
   dispatchMentioned(
     pin: { id: string; projectId: string },
     actor: DisplayActor,
@@ -81,68 +106,50 @@ export class NotificationService {
     actorUserId: string,
   ): void {
     if (mentionedUserIds.length === 0) return;
-    void this.deliver(
-      NotificationType.MENTIONED,
-      pin.projectId,
-      pin.id,
-      actor,
+    void this.createAndEmit({
+      type: NotificationType.MENTIONED,
+      projectId: pin.projectId,
+      pinId: pin.id,
+      displayActor: actor,
       actorUserId,
-      mentionedUserIds,
-      true,
-    );
+      recipientUserIds: mentionedUserIds,
+      shouldEmailOffline: true,
+    });
   }
 
-  // Notify whoever tagged the agent when the AI apply succeeds/fails. Actor = agent (no user).
   dispatchAiResult(
     pin: { id: string; projectId: string },
     recipientUserId: string | null,
     ok: boolean,
   ): void {
     if (!recipientUserId) return;
-    void this.deliver(
-      ok ? NotificationType.AI_DONE : NotificationType.AI_FAILED,
-      pin.projectId,
-      pin.id,
-      { authorId: null, authorName: 'Markloop Agent' },
-      '',
-      [recipientUserId],
-      false,
-    );
+    void this.createAndEmit({
+      type: ok ? NotificationType.AI_DONE : NotificationType.AI_FAILED,
+      projectId: pin.projectId,
+      pinId: pin.id,
+      displayActor: { authorId: null, authorName: AGENT_AUTHOR_NAME },
+      actorUserId: null,
+      recipientUserIds: [recipientUserId],
+      shouldEmailOffline: false,
+    });
   }
 
-  private async dispatch(
-    type: NotificationType,
-    projectId: string,
-    pinId: string,
-    displayActor: DisplayActor,
-    actorUserId: string,
-    excludeUserIds: string[] = [],
-    extraRecipientIds: string[] = [],
-  ): Promise<void> {
-    const recipientIds = await this.notificationRepository.findRecipientUserIds(projectId);
-    const exclude = new Set(excludeUserIds);
-    await this.deliver(
-      type,
-      projectId,
-      pinId,
-      displayActor,
-      actorUserId,
-      [...recipientIds, ...extraRecipientIds].filter((id) => !exclude.has(id)),
-      false,
-    );
+  private async notifyProjectAudience(notification: ProjectAudienceNotification): Promise<void> {
+    const { excludedUserIds, extraRecipientIds = [], ...event } = notification;
+    const recipientIds = await this.notificationRepository.findRecipientUserIds(event.projectId);
+    const excluded = new Set(excludedUserIds);
+    await this.createAndEmit({
+      ...event,
+      recipientUserIds: [...recipientIds, ...extraRecipientIds].filter((id) => !excluded.has(id)),
+      shouldEmailOffline: false,
+    });
   }
 
-  private async deliver(
-    type: NotificationType,
-    projectId: string,
-    pinId: string,
-    displayActor: DisplayActor,
-    actorUserId: string,
-    userIds: string[],
-    withEmail: boolean,
-  ): Promise<void> {
+  private async createAndEmit(delivery: NotificationDelivery): Promise<void> {
+    const { type, projectId, pinId, displayActor, actorUserId, recipientUserIds, shouldEmailOffline } =
+      delivery;
     try {
-      const targets = [...new Set(userIds)].filter((id) => id && id !== actorUserId);
+      const targets = [...new Set(recipientUserIds)].filter((id) => id && id !== actorUserId);
       if (targets.length === 0) return;
       const notifications = await this.notificationRepository.createForUsers(targets, {
         type,
@@ -152,7 +159,7 @@ export class NotificationService {
         actorName: displayActor.authorName,
       });
       this.realtime.emitNotificationCreated(notifications);
-      if (withEmail) await this.emailOfflineRecipients(notifications);
+      if (shouldEmailOffline) await this.emailOfflineRecipients(notifications);
     } catch (error) {
       this.logger.error(`Failed to dispatch ${type} notification for project ${projectId}`, error);
     }
@@ -170,10 +177,10 @@ export class NotificationService {
         if (await this.realtime.isUserOnline(notification.userId)) continue;
         await this.emailService.sendMentionNotification({
           email,
-          actorName: notification.actorName ?? notification.actor?.name ?? 'Ai đó',
-          projectName: notification.project?.name ?? 'project',
-          projectSlug: notification.project?.slug ?? '',
-          snippet: (notification.pin?.text ?? '').slice(0, 140),
+          actorName: notification.actorName ?? notification.actor?.name ?? UNKNOWN_ACTOR_NAME,
+          projectName: notification.project.name,
+          projectSlug: notification.project.slug,
+          snippet: (notification.pin?.text ?? '').slice(0, MENTION_SNIPPET_MAX_LENGTH),
         });
       } catch (error) {
         this.logger.error(`Failed to send mention email to ${notification.userId}`, error);

@@ -2,6 +2,7 @@ import { config } from 'dotenv';
 config();
 
 import { randomUUID } from 'crypto';
+import { BillingRepository } from 'src/billing/billing.repo';
 import { type BillingContext, PlanService } from 'src/billing/plan.service';
 import { PinRepository } from 'src/pin/pin.repo';
 import { PrismaService } from 'src/prisma/prisma.service';
@@ -17,7 +18,7 @@ const dbDescribe = RUN ? describe : describe.skip;
 
 dbDescribe('atomic apply — version + usage in one transaction', () => {
   const prisma = new PrismaService();
-  const planService = new PlanService(prisma);
+  const planService = new PlanService(new BillingRepository(prisma));
   const versionRepo = new VersionRepository(prisma);
   const pinRepo = new PinRepository(prisma);
 

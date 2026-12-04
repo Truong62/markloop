@@ -59,5 +59,4 @@ export type FeatureRequestItemType = z.infer<typeof FeatureRequestItemSchema>;
 export type FeatureRequestCommentType = z.infer<typeof FeatureRequestCommentSchema>;
 export type FeatureRequestDetailType = z.infer<typeof FeatureRequestDetailResSchema>;
 export type CreateFeatureRequestBodyType = z.infer<typeof CreateFeatureRequestBodySchema>;
-export type CreateCommentBodyType = z.infer<typeof CreateCommentBodySchema>;
 export type VoteResType = z.infer<typeof VoteResSchema>;

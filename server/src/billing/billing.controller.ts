@@ -1,14 +1,19 @@
-import { BadRequestException, Body, Controller, Get, Headers, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Post, Query, Req } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { ActiveUser } from 'src/shared/decorators/activeUser.decorator';
 import { isPublish } from 'src/shared/decorators/auth.decorator';
+import { BillingWebhookService } from './billing-webhook.service';
 import { ChangePlanBodyDTO, CheckoutBodyDTO, PortalBodyDTO } from './billing.dto';
+import { MissingStripeSignatureException } from './billing.error';
 import { BillingService } from './billing.service';
 
 @Controller('billing')
 export class BillingController {
-  constructor(private readonly billingService: BillingService) {}
+  constructor(
+    private readonly billingService: BillingService,
+    private readonly billingWebhookService: BillingWebhookService,
+  ) {}
 
   @Get('plans')
   @isPublish()
@@ -56,14 +61,12 @@ export class BillingController {
     return this.billingService.claimPromo(userId);
   }
 
-  // Signature verification gates these; provider retry bursts must not be 429'd and dropped.
   @Post('webhook')
   @isPublish()
   @SkipThrottle()
   async webhook(@Req() req: Request, @Headers('stripe-signature') signature: string) {
-    if (!signature) throw new BadRequestException('Missing stripe-signature header');
-    const payload = req.body as Buffer;
-    await this.billingService.handleWebhook(payload, signature);
+    if (!signature) throw MissingStripeSignatureException;
+    await this.billingWebhookService.handleStripeWebhook(req.body as Buffer, signature);
     return { received: true };
   }
 
@@ -71,9 +74,7 @@ export class BillingController {
   @isPublish()
   @SkipThrottle()
   async lemonWebhook(@Req() req: Request, @Headers('x-signature') signature: string) {
-    const payload = req.body as Buffer;
-    const ok = await this.billingService.handleLemonWebhook(payload, signature);
-    if (!ok) throw new BadRequestException('Invalid Lemon Squeezy signature');
+    await this.billingWebhookService.handleLemonWebhook(req.body as Buffer, signature);
     return { received: true };
   }
 }

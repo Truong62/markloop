@@ -13,12 +13,13 @@ export interface PlanFeatures {
   audit: boolean;
 }
 
-export interface PlanDefinition {
+export type QuotaMetric = 'ai_fixes' | 'projects' | 'api_keys' | 'storage_bytes';
+
+interface PlanDefinition {
   tier: PlanTier;
   name: string;
-  priceMonthly: number; // cents
-  stripePriceEnv: string | null; // env var name holding the Stripe price id
-  lemonVariantEnv: string | null; // env var name holding the Lemon Squeezy variant id
+  priceMonthly: number;
+  stripePriceEnv: string | null;
   maxProjects: number | null;
   maxAiFixesMonthly: number | null;
   maxStorageBytes: number | null;
@@ -29,14 +30,12 @@ export interface PlanDefinition {
   features: PlanFeatures;
 }
 
-// null = unlimited, 0 = fully locked. Free is the default entity when a user/workspace has no subscription.
 export const PLAN_DEFINITIONS: Record<PlanTier, PlanDefinition> = {
   [PlanTier.FREE]: {
     tier: PlanTier.FREE,
     name: 'Free',
     priceMonthly: 0,
     stripePriceEnv: null,
-    lemonVariantEnv: null,
     maxProjects: 10,
     maxAiFixesMonthly: 0,
     maxStorageBytes: 200 * MB,
@@ -51,7 +50,6 @@ export const PLAN_DEFINITIONS: Record<PlanTier, PlanDefinition> = {
     name: 'Pro',
     priceMonthly: 999,
     stripePriceEnv: 'STRIPE_PRICE_PRO',
-    lemonVariantEnv: 'LEMON_VARIANT_PRO',
     maxProjects: 50,
     maxAiFixesMonthly: 300,
     maxStorageBytes: 5 * GB,
@@ -66,7 +64,6 @@ export const PLAN_DEFINITIONS: Record<PlanTier, PlanDefinition> = {
     name: 'Max',
     priceMonthly: 1999,
     stripePriceEnv: 'STRIPE_PRICE_MAX',
-    lemonVariantEnv: 'LEMON_VARIANT_MAX',
     maxProjects: 100,
     maxAiFixesMonthly: null,
     maxStorageBytes: 20 * GB,
@@ -81,6 +78,7 @@ export const PLAN_DEFINITIONS: Record<PlanTier, PlanDefinition> = {
 // Tiers available for USER (personal). Workspaces always use Free (no paid plan for workspaces yet).
 export const PERSONAL_TIERS: PlanTier[] = [PlanTier.FREE, PlanTier.PRO, PlanTier.MAX];
 
-// Workspaces have no paid plan yet, so always Free.
+export const PERSONAL_PLAN_SEATS = 1;
+
 export const DEFAULT_USER_TIER = PlanTier.FREE;
 export const DEFAULT_WORKSPACE_TIER = PlanTier.FREE;

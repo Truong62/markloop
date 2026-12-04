@@ -75,12 +75,11 @@ export class NotificationRepository {
     return this.prismaService.notification.count({ where: { userId, readAt: null } });
   }
 
-  async markRead(id: string, userId: string): Promise<boolean> {
-    const result = await this.prismaService.notification.updateMany({
+  async markRead(id: string, userId: string): Promise<void> {
+    await this.prismaService.notification.updateMany({
       where: { id, userId, readAt: null },
       data: { readAt: new Date() },
     });
-    return result.count > 0;
   }
 
   async markUnread(id: string, userId: string): Promise<void> {
@@ -97,7 +96,7 @@ export class NotificationRepository {
     });
   }
 
-  async exists(id: string, userId: string): Promise<boolean> {
+  async isOwnedByUser(id: string, userId: string): Promise<boolean> {
     const notification = await this.prismaService.notification.findUnique({
       where: { id },
       select: { userId: true },

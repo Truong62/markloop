@@ -1,22 +1,24 @@
-import type { PlanTier } from 'generated/prisma/client';
+import { PlanTier } from 'src/shared/constants/plan.constants';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type QuotaCheck = { allowed: true } | { allowed: false; retryAt: Date | null };
+const FEATURE_REQUEST_WINDOW_DAYS: Record<Exclude<PlanTier, typeof PlanTier.FREE>, number> = {
+  [PlanTier.PRO]: 30,
+  [PlanTier.MAX]: 7,
+};
 
-// Per-plan cap on creating feature requests:
-//   FREE → 1 total (ever). PRO → 1 per 30 days. MAX → 1 per 7 days.
-// Pure function so the policy is trivially testable. `history` = the user's existing requests (createdAt only).
+type FeatureRequestQuotaResult = { allowed: true } | { allowed: false; retryAt: Date | null };
+
 export function checkFeatureRequestQuota(
   tier: PlanTier,
   history: ReadonlyArray<{ createdAt: Date }>,
   now: Date,
-): QuotaCheck {
-  if (tier === 'FREE') {
+): FeatureRequestQuotaResult {
+  if (tier === PlanTier.FREE) {
     return history.length === 0 ? { allowed: true } : { allowed: false, retryAt: null };
   }
 
-  const windowMs = (tier === 'MAX' ? 7 : 30) * DAY_MS;
+  const windowMs = FEATURE_REQUEST_WINDOW_DAYS[tier] * DAY_MS;
   const latest = history.reduce<Date | null>(
     (max, req) => (!max || req.createdAt > max ? req.createdAt : max),
     null,
