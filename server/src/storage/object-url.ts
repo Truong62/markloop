@@ -1,4 +1,5 @@
 import envConfig from 'src/shared/config';
+import { UploadContext } from './upload.model';
 
 const PUBLIC_BASE = (
   envConfig.S3_PUBLIC_URL ?? `https://${envConfig.S3_BUCKET}.s3.${envConfig.AWS_REGION}.amazonaws.com`
@@ -32,4 +33,21 @@ export function keyToPublicUrl(value: string | null | undefined): string | null 
       return `${PUBLIC_BASE}/${key.replace(/^\/+/, '')}`;
     })
     .join('\n');
+}
+
+export function ownedFeedbackImageKeys(value: string | null | undefined, authorId: string | null): string[] {
+  if (!value) return [];
+  const ownerSegments = authorId ? [UploadContext.FEEDBACK, authorId] : [UploadContext.FEEDBACK];
+  return value
+    .split('\n')
+    .map((part) => publicUrlToKey(keyToPublicUrl(part.trim())))
+    .filter((key): key is string => {
+      if (!key) return false;
+      const segments = key.split('/');
+      return (
+        segments.length === ownerSegments.length + 1 &&
+        segments.at(-1) !== '' &&
+        ownerSegments.every((segment, index) => segments[index] === segment)
+      );
+    });
 }

@@ -3,6 +3,7 @@ jest.mock('uuid', () => ({ v4: () => 'test-uuid' }));
 
 import { AiStatus, PinStatus } from 'src/shared/constants/pin.constants';
 import { AccessService, EffectiveRole } from 'src/shared/service/access.service';
+import { keyToPublicUrl } from 'src/storage/object-url';
 import {
   PinAgentTagForbiddenException,
   PinAiStatusForbiddenException,
@@ -558,6 +559,26 @@ describe('PinService', () => {
         service.addComment(PIN_ID, { text: 'reply', parentCommentId: 'parent-1' }, EDITOR_ID),
       ).rejects.toBe(PinInvalidReferenceException);
       expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('delete', () => {
+    it('removes only the feedback images uploaded by the author of each record', async () => {
+      givenPin({
+        imageUrl: `feedback/${AUTHOR_ID}/pin.png\nhtml/other-project.html`,
+        comments: [
+          makeComment({ authorId: MEMBER_ID, imageUrl: `feedback/${AUTHOR_ID}/not-mine.png` }),
+          makeComment({ authorId: MEMBER_ID, imageUrl: `feedback/${MEMBER_ID}/reply.png` }),
+        ],
+      });
+      givenAccess(EffectiveRole.OWNER);
+
+      await service.delete(PIN_ID, OWNER_ID);
+
+      expect(storageService.deleteByPublicUrl.mock.calls.map(([url]: string[]) => url)).toEqual([
+        keyToPublicUrl(`feedback/${AUTHOR_ID}/pin.png`),
+        keyToPublicUrl(`feedback/${MEMBER_ID}/reply.png`),
+      ]);
     });
   });
 });

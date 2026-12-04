@@ -7,7 +7,7 @@ import { NotificationService } from 'src/notification/notification.service';
 import { RealtimeGateway } from 'src/realtime/realtime.gateway';
 import { AiStatus, ANONYMOUS_AUTHOR_NAME, PinStatus } from 'src/shared/constants/pin.constants';
 import { AccessService, type ProjectAccess } from 'src/shared/service/access.service';
-import { keyToPublicUrl } from 'src/storage/object-url';
+import { keyToPublicUrl, ownedFeedbackImageKeys } from 'src/storage/object-url';
 import { StorageService } from 'src/storage/storage.service';
 import {
   PinAgentTagForbiddenException,
@@ -91,13 +91,13 @@ export class PinService {
     private readonly storageService: StorageService,
   ) {}
 
-  private cleanupStoredObjects(candidates: (string | null | undefined)[]): void {
-    for (const candidate of candidates) {
-      const url = keyToPublicUrl(candidate);
-      if (!url) continue;
-      void this.storageService.deleteByPublicUrl(url).catch((error) => {
-        this.logger.debug(`Failed to delete stored object ${url}: ${String(error)}`);
-      });
+  private cleanupStoredImages(records: { imageUrl: string | null; authorId: string | null }[]): void {
+    for (const record of records) {
+      for (const key of ownedFeedbackImageKeys(record.imageUrl, record.authorId)) {
+        void this.storageService.deleteByPublicUrl(keyToPublicUrl(key)!).catch((error) => {
+          this.logger.debug(`Failed to delete stored object ${key}: ${String(error)}`);
+        });
+      }
     }
   }
 
@@ -255,11 +255,7 @@ export class PinService {
     if (!this.accessService.isOwner(access)) throw PinForbiddenException;
 
     await this.pinRepository.delete(pinId);
-    this.cleanupStoredObjects([
-      pin.imageUrl,
-      pin.snapshotUrl,
-      ...pin.comments.map((comment) => comment.imageUrl),
-    ]);
+    this.cleanupStoredImages([pin, { imageUrl: pin.snapshotUrl, authorId: pin.authorId }, ...pin.comments]);
     this.realtime.emitPinDeleted(pin.projectId, pinId);
     return { message: 'Pin deleted' };
   }
@@ -358,7 +354,7 @@ export class PinService {
   async deleteComment(commentId: string, userId: string) {
     const comment = await this.getCommentForWrite(commentId, userId);
     await this.pinRepository.deleteComment(commentId);
-    this.cleanupStoredObjects([comment.imageUrl]);
+    this.cleanupStoredImages([comment]);
     return { message: 'Comment deleted' };
   }
 }
