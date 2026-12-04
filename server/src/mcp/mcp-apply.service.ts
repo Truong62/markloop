@@ -198,9 +198,11 @@ export class McpApplyService {
     try {
       if (request.action === 'start') return await this.startChunkedPublish(project);
       if (!request.sessionId) return '(cần session_id cho append/commit/cancel.)';
-      if (request.action === 'append') return this.appendChunk(project, request.sessionId, request.chunk);
+      if (request.action === 'append') {
+        return await this.appendChunk(project, request.sessionId, request.chunk);
+      }
       if (request.action === 'cancel') {
-        const removedParts = this.chunkSessions.cancel(request.sessionId, project.id);
+        const removedParts = await this.chunkSessions.cancel(request.sessionId, project.id);
         return `✓ cancelled (bỏ ${removedParts} mảnh)`;
       }
       return await this.commitChunkedPublish(project, request.sessionId, request.force, request.applied);
@@ -252,13 +254,13 @@ export class McpApplyService {
   private async startChunkedPublish(project: Project): Promise<string> {
     const blocked = await this.findAiFixBlock(project);
     if (blocked) return blocked;
-    const sessionId = this.chunkSessions.start(project.id);
+    const sessionId = await this.chunkSessions.start(project.id);
     return `✓ session_id=${sessionId}\n  max chunk ${MAX_CHUNK_BYTES}b · max total ${MAX_TOTAL_BYTES}b\n→ append (session_id, chunk) rồi commit.`;
   }
 
-  private appendChunk(project: Project, sessionId: string, chunk: string | undefined): string {
+  private async appendChunk(project: Project, sessionId: string, chunk: string | undefined): Promise<string> {
     if (typeof chunk !== 'string') return '(append cần chunk.)';
-    const appended = this.chunkSessions.append(sessionId, project.id, chunk);
+    const appended = await this.chunkSessions.append(sessionId, project.id, chunk);
     return `✓ appended chunk ${appended.chunks} (total ${appended.total_bytes}b)`;
   }
 
@@ -270,7 +272,7 @@ export class McpApplyService {
   ): Promise<string> {
     const blocked = await this.findAiFixBlock(project);
     if (blocked) return blocked;
-    const html = this.chunkSessions.assemble(sessionId, project.id);
+    const html = await this.chunkSessions.assemble(sessionId, project.id);
     const currentHtml = await this.source.getCurrentHtml(project);
     const { version, appliedText } = await this.publishVersion(
       project,
@@ -280,7 +282,7 @@ export class McpApplyService {
       { force },
       applied,
     );
-    this.chunkSessions.drop(sessionId);
+    await this.chunkSessions.drop(sessionId);
     return `✓ Committed ${html.length} bytes.${describePublishedVersion(version)}${appliedText}`;
   }
 
@@ -306,7 +308,7 @@ export class McpApplyService {
       `Khôi phục từ v${sourceVersion.n}`,
       { cssUrl: sourceVersion.cssUrl, scssUrl: sourceVersion.scssUrl, cssLang: sourceVersion.cssLang },
     );
-    if (restored.status === VersionStatus.APPROVED) this.realtime.emitPrototypeUpdated(project.id);
+    if (restored.status === VersionStatus.APPROVED) await this.realtime.emitPrototypeUpdated(project.id);
     return `✓ Khôi phục từ v${sourceVersion.n}.${describePublishedVersion(restored)}`;
   }
 
@@ -325,7 +327,7 @@ export class McpApplyService {
       this.createVersionInTransaction(project, data, billing, applied),
     );
     const isLive = version.status === VersionStatus.APPROVED;
-    if (isLive) this.realtime.emitPrototypeUpdated(project.id);
+    if (isLive) await this.realtime.emitPrototypeUpdated(project.id);
     if (!applyResult) return { version, appliedText: '' };
     const appliedSummary = await this.finishApplied(
       project,
@@ -428,9 +430,9 @@ export class McpApplyService {
     publishedHtml?: string,
   ): Promise<string> {
     for (const emit of outcome.emits) {
-      this.realtime.emitCommentCreated(project.id, emit.comment);
-      this.realtime.emitPinStatus(project.id, emit.pin);
-      this.notificationService.dispatchAiResult(emit.pin, emit.pin.aiRequestedById, true);
+      await this.realtime.emitCommentCreated(project.id, emit.comment);
+      await this.realtime.emitPinStatus(project.id, emit.pin);
+      await this.notificationService.dispatchAiResult(emit.pin, emit.pin.aiRequestedById, true);
     }
     const driftedPinIds = await this.findDriftedPinIds(project, pinsById, outcome.results, publishedHtml);
     return summarizeApplied(outcome.results, driftedPinIds);

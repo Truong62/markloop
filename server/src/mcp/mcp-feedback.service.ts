@@ -10,7 +10,15 @@ import {
 } from 'src/pin/pin.repo';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { RealtimeGateway } from 'src/realtime/realtime.gateway';
-import { AGENT_AUTHOR_NAME, AiStatus, PinCommentKind, PinStatus } from 'src/shared/constants/pin.constants';
+import {
+  AGENT_AUTHOR_NAME,
+  AI_QUEUED_SWEEP_DELAY_MS,
+  AI_WORKING_SWEEP_DELAY_MS,
+  AiStatus,
+  PinCommentKind,
+  PinStatus,
+} from 'src/shared/constants/pin.constants';
+import { AiSweepScheduler } from 'src/shared/service/ai-sweep-scheduler.service';
 import { resolveProjectBilling } from './mcp-apply.service';
 import {
   autoFixEligible,
@@ -23,14 +31,13 @@ import {
 import { McpSourceService } from './mcp-source.service';
 import { formatErrorMessage, PRICING_PATH } from './mcp-text';
 import { asciiScore, buildPrompt, locatePin, suggestTags, TAG_BY_ID } from './prompt/prompt';
-import { WatchSessionService } from './watch-session.service';
+import { WATCH_MAX_WAIT_SECONDS, WatchSessionService } from './watch-session.service';
 
 const MAX_AI_ATTEMPTS = 3;
 const MAX_ATTEMPTS_NOTE = 'Max auto-fix attempts reached — needs human review';
 const LIST_FEEDBACK_DEFAULT_LIMIT = 30;
 const PROMPT_PINS_PER_PASS = 12;
 const WATCH_DEFAULT_WAIT_SECONDS = 45;
-export const WATCH_MAX_WAIT_SECONDS = 50;
 const WATCH_POLL_INTERVAL_MS = 2000;
 const MILLISECONDS_PER_SECOND = 1000;
 
@@ -43,6 +50,12 @@ const AI_STATUS_BY_INPUT: Record<AiStatusInput, AiStatus> = {
   finishing: AiStatus.FINISHING,
   applied: AiStatus.APPLIED,
   failed: AiStatus.FAILED,
+};
+
+const SWEEP_DELAY_MS_BY_AI_STATUS: Partial<Record<AiStatus, number>> = {
+  [AiStatus.QUEUED]: AI_QUEUED_SWEEP_DELAY_MS,
+  [AiStatus.WORKING]: AI_WORKING_SWEEP_DELAY_MS,
+  [AiStatus.FINISHING]: AI_WORKING_SWEEP_DELAY_MS,
 };
 
 interface PromptRequest {
@@ -69,6 +82,7 @@ interface PromptNotes {
 interface AttemptClaim {
   exhausted: Set<string>;
   lostRace: Set<string>;
+  hasClaimedPin: boolean;
 }
 
 type WatchAggregate = Awaited<ReturnType<PinRepository['findWatchAggregate']>>;
@@ -227,6 +241,7 @@ export class McpFeedbackService {
     private readonly planService: PlanService,
     private readonly notificationService: NotificationService,
     private readonly watchSessions: WatchSessionService,
+    private readonly aiSweepScheduler: AiSweepScheduler,
   ) {}
 
   async listFeedback(
@@ -273,7 +288,10 @@ export class McpFeedbackService {
       requestedPins.filter((pin) => isClaimableForPrompt(pin, batch.hasExplicitPinIds)),
     );
     const selectedIds = requestedIds.filter((id) => !claim.exhausted.has(id) && !claim.lostRace.has(id));
-    if (batch.hasExplicitPinIds) await this.touchWorkingRereads(requestedPins);
+    const hasRefreshedWorkingPin = batch.hasExplicitPinIds && (await this.touchWorkingRereads(requestedPins));
+    if (claim.hasClaimedPin || hasRefreshedWorkingPin) {
+      await this.aiSweepScheduler.scheduleSweep(AI_WORKING_SWEEP_DELAY_MS);
+    }
     const prompt = await this.renderPrompt(project, pins, selectedIds, request.mode);
     const notes = buildPromptNotes({
       explicitPinCount: batch.hasExplicitPinIds ? batch.pinIds.length : 0,
@@ -310,7 +328,7 @@ export class McpFeedbackService {
     if (!pin) return `(pin_id "${pinId}" không thuộc project này.)`;
     const knownTags = tags.filter((tag) => TAG_BY_ID[tag]);
     const updated = await this.pinRepo.setIntentTags(pinId, knownTags);
-    this.realtime.emitPinStatus(project.id, updated);
+    await this.realtime.emitPinStatus(project.id, updated);
     const droppedCount = tags.length - knownTags.length;
     return (
       `✓ Đã ghi ${knownTags.length} tag cho pin ${pinId}: ${knownTags.join(', ') || '(none)'}` +
@@ -328,10 +346,12 @@ export class McpFeedbackService {
     if (!pin) return `(pin_id "${pinId}" không thuộc project này.)`;
     const aiStatus = AI_STATUS_BY_INPUT[status];
     const updated = await this.pinRepo.setAiStatus(pinId, aiStatus, note ?? null);
-    this.realtime.emitPinStatus(project.id, updated);
+    await this.realtime.emitPinStatus(project.id, updated);
     if (aiStatus === AiStatus.FAILED) {
-      this.notificationService.dispatchAiResult(updated, updated.aiRequestedById, false);
+      await this.notificationService.dispatchAiResult(updated, updated.aiRequestedById, false);
     }
+    const sweepDelayMs = SWEEP_DELAY_MS_BY_AI_STATUS[aiStatus];
+    if (sweepDelayMs !== undefined) await this.aiSweepScheduler.scheduleSweep(sweepDelayMs);
     return `✓ ai_status="${status}" cho ${pinId} (widget đang hiển thị live).`;
   }
 
@@ -348,8 +368,8 @@ export class McpFeedbackService {
       const parked = await this.pinRepo.setAiStatus(pinId, AiStatus.NEEDS_INFO, null, tx);
       return { comment: created, parkedPin: parked };
     });
-    this.realtime.emitCommentCreated(project.id, comment);
-    this.realtime.emitPinStatus(project.id, parkedPin);
+    await this.realtime.emitCommentCreated(project.id, comment);
+    await this.realtime.emitPinStatus(project.id, parkedPin);
     return `✓ Asked the reviewer on pin ${pinId} → parked as NEEDS_INFO. It will re-queue automatically when they reply; do NOT edit this pin until then.`;
   }
 
@@ -362,7 +382,8 @@ export class McpFeedbackService {
     if (blocked) return blocked;
     const watchKey = billing ? `${billing.entityType}:${billing.entityId}` : null;
     const watchLimit = billing?.plan.maxConcurrentWatch ?? null;
-    if (billing && watchKey && !this.watchSessions.tryAcquire(watchKey, watchLimit)) {
+    const leaseId = watchKey ? await this.watchSessions.tryAcquire(watchKey, watchLimit) : null;
+    if (billing && !leaseId) {
       return `✗ Gói hiện tại (${billing.tier}) chỉ cho phép ${watchLimit} watch_feedback đồng thời — giới hạn đã đầy. Đóng session watch đang chạy rồi gọi lại, hoặc nâng cấp: ${PRICING_PATH}`;
     }
     try {
@@ -372,7 +393,7 @@ export class McpFeedbackService {
         MILLISECONDS_PER_SECOND;
       return await this.pollForFeedback(project, sinceTimestamp, maxWaitMs, abortSignal);
     } finally {
-      if (watchKey) this.watchSessions.release(watchKey);
+      if (leaseId) await this.watchSessions.release(leaseId);
     }
   }
 
@@ -384,11 +405,13 @@ export class McpFeedbackService {
   private async claimPinsForAttempt(projectId: string, pins: SlimPinWithComments[]): Promise<AttemptClaim> {
     const exhausted = new Set<string>();
     const lostRace = new Set<string>();
+    let hasClaimedPin = false;
     for (const pin of pins) {
       try {
         const attempt = await this.pinRepo.beginAiAttempt(pin.id, MAX_AI_ATTEMPTS, MAX_ATTEMPTS_NOTE);
+        if (attempt.claimed) hasClaimedPin = true;
         if (attempt.pin && (attempt.claimed || attempt.exhausted)) {
-          this.realtime.emitPinStatus(projectId, attempt.pin);
+          await this.realtime.emitPinStatus(projectId, attempt.pin);
         }
         if (attempt.exhausted) exhausted.add(pin.id);
         else if (!attempt.claimed) lostRace.add(pin.id);
@@ -398,19 +421,23 @@ export class McpFeedbackService {
         );
       }
     }
-    return { exhausted, lostRace };
+    return { exhausted, lostRace, hasClaimedPin };
   }
 
-  private async touchWorkingRereads(requestedPins: SlimPinWithComments[]): Promise<void> {
+  private async touchWorkingRereads(requestedPins: SlimPinWithComments[]): Promise<boolean> {
     const workingPinIds = requestedPins
       .filter((pin) => pin.aiStatus === AiStatus.WORKING)
       .map((pin) => pin.id);
-    if (!workingPinIds.length) return;
-    await this.pinRepo.touchWorkingPickup(workingPinIds).catch((error: unknown) => {
+    if (!workingPinIds.length) return false;
+    try {
+      await this.pinRepo.touchWorkingPickup(workingPinIds);
+      return true;
+    } catch (error) {
       this.logger.warn(
         `touchWorkingPickup failed for pins ${workingPinIds.join(', ')}: ${formatErrorMessage(error)}`,
       );
-    });
+      return false;
+    }
   }
 
   private async renderPrompt(
@@ -500,6 +527,7 @@ export class McpFeedbackService {
       project.id,
       freshPins.filter((pin) => pin.aiStatus === AiStatus.QUEUED),
     );
+    if (claim.hasClaimedPin) await this.aiSweepScheduler.scheduleSweep(AI_WORKING_SWEEP_DELAY_MS);
     return freshPins
       .filter((pin) => !claim.exhausted.has(pin.id) && !claim.lostRace.has(pin.id))
       .map(toWatchItem);

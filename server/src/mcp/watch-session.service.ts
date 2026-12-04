@@ -1,25 +1,31 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { formatErrorMessage } from './mcp-text';
+import { McpWatchLeaseRepository } from './mcp-watch-lease.repo';
 
-// In-memory count of active watch_feedback long-polls per billing entity. Deliberately NOT the usageCounter
-// table: a crashed instance would leak a persisted count forever, while in-memory state dies with the polls.
+export const WATCH_MAX_WAIT_SECONDS = 50;
+const WATCH_LEASE_GRACE_SECONDS = 30;
+const MILLISECONDS_PER_SECOND = 1000;
+const WATCH_LEASE_TTL_MS = (WATCH_MAX_WAIT_SECONDS + WATCH_LEASE_GRACE_SECONDS) * MILLISECONDS_PER_SECOND;
+
 @Injectable()
 export class WatchSessionService {
-  private readonly activeByEntity = new Map<string, number>();
+  private readonly logger = new Logger(WatchSessionService.name);
 
-  tryAcquire(entityId: string, limit: number | null): boolean {
-    const active = this.activeByEntity.get(entityId) ?? 0;
-    if (limit !== null && active >= limit) return false;
-    this.activeByEntity.set(entityId, active + 1);
-    return true;
+  constructor(private readonly watchLeaseRepo: McpWatchLeaseRepository) {}
+
+  async tryAcquire(entityKey: string, limit: number | null): Promise<string | null> {
+    const now = Date.now();
+    const isFull =
+      limit !== null && (await this.watchLeaseRepo.countActive(entityKey, new Date(now))) >= limit;
+    if (isFull) return null;
+    return this.watchLeaseRepo.create(entityKey, new Date(now + WATCH_LEASE_TTL_MS));
   }
 
-  release(entityId: string): void {
-    const active = this.activeByEntity.get(entityId) ?? 0;
-    if (active <= 1) this.activeByEntity.delete(entityId);
-    else this.activeByEntity.set(entityId, active - 1);
-  }
-
-  activeCount(entityId: string): number {
-    return this.activeByEntity.get(entityId) ?? 0;
+  async release(leaseId: string): Promise<void> {
+    try {
+      await this.watchLeaseRepo.deleteById(leaseId);
+    } catch (error) {
+      this.logger.warn(`release failed for watch lease ${leaseId}: ${formatErrorMessage(error)}`);
+    }
   }
 }

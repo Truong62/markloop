@@ -6,7 +6,7 @@ import { ApiKeyScope } from 'src/shared/constants/apikey.constants';
 import { z } from 'zod';
 import { buildOutline } from './html-outline';
 import { appliedItemSchema, McpApplyService } from './mcp-apply.service';
-import { McpFeedbackService, WATCH_MAX_WAIT_SECONDS } from './mcp-feedback.service';
+import { McpFeedbackService } from './mcp-feedback.service';
 import { McpScopeService } from './mcp-scope.service';
 import { MAX_CHUNK_BYTES, McpSourceService } from './mcp-source.service';
 import {
@@ -22,6 +22,7 @@ import {
   type TextResult,
   toTextResult,
 } from './mcp-text';
+import { WATCH_MAX_WAIT_SECONDS } from './watch-session.service';
 
 type ProjectAccess = { project: Project; denied?: undefined } | { project?: undefined; denied: TextResult };
 
@@ -80,7 +81,7 @@ export class McpServerFactory {
       registerTool(name, config, async (...args: any[]) => {
         const result = await handler(...args);
         try {
-          this.apiKeyService.recordUsage(ctx.keyId, JSON.stringify(result).length);
+          await this.apiKeyService.recordUsage(ctx.keyId, JSON.stringify(result).length);
         } catch (error) {
           this.logger.warn(`recordUsage failed for key ${ctx.keyId}: ${formatErrorMessage(error)}`);
         }

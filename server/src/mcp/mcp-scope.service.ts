@@ -53,10 +53,9 @@ export class McpScopeService {
 
   async resolveProject(ctx: ApiKeyContext, input: string): Promise<Project | null> {
     const raw = String(input || '').trim();
-    // An empty/1-char query would substring-match essentially every project — refuse to guess.
     if (!raw) return null;
     const found = await this.findProjectMatch(ctx, raw);
-    if (found) this.touchMcpSeen(found.id);
+    if (found) await this.touchMcpSeen(found.id);
     return found;
   }
 
@@ -101,17 +100,17 @@ export class McpScopeService {
     return projects.find((project) => containsQuery(project, query)) ?? null;
   }
 
-  private touchMcpSeen(projectId: string): void {
+  private async touchMcpSeen(projectId: string): Promise<void> {
     const now = Date.now();
     const lastTouchedAt = this.mcpSeenTouchedAt.get(projectId);
     if (lastTouchedAt !== undefined && now - lastTouchedAt < MCP_SEEN_THROTTLE_MS) return;
     this.mcpSeenTouchedAt.set(projectId, now);
-    void this.mcpProjectRepo
-      .touchMcpSeen(projectId, new Date(now))
-      .then(() => this.realtimeGateway.emitAgentSeen(projectId))
-      .catch((error: unknown) => {
-        this.mcpSeenTouchedAt.delete(projectId);
-        this.logger.warn(`touchMcpSeen failed for project ${projectId}: ${formatErrorMessage(error)}`);
-      });
+    try {
+      await this.mcpProjectRepo.touchMcpSeen(projectId, new Date(now));
+      await this.realtimeGateway.emitAgentSeen(projectId);
+    } catch (error) {
+      this.mcpSeenTouchedAt.delete(projectId);
+      this.logger.warn(`touchMcpSeen failed for project ${projectId}: ${formatErrorMessage(error)}`);
+    }
   }
 }

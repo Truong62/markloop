@@ -7,10 +7,12 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
 import { VersionRepository } from 'src/version/version.repo';
 import { ChunkSessionService } from './chunk-session.service';
 import { McpApplyService } from './mcp-apply.service';
+import { McpChunkRepository } from './mcp-chunk.repo';
 import { McpFeedbackService } from './mcp-feedback.service';
 import { McpProjectRepository } from './mcp-project.repo';
 import { McpScopeService } from './mcp-scope.service';
 import { McpSourceService } from './mcp-source.service';
+import { McpWatchLeaseRepository } from './mcp-watch-lease.repo';
 import { McpController } from './mcp.controller';
 import { McpServerFactory } from './mcp.server';
 import { WatchSessionService } from './watch-session.service';
@@ -25,6 +27,8 @@ import { WatchSessionService } from './watch-session.service';
     McpApplyService,
     McpFeedbackService,
     McpProjectRepository,
+    McpChunkRepository,
+    McpWatchLeaseRepository,
     ChunkSessionService,
     WatchSessionService,
     ProjectRepository,

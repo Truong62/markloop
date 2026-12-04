@@ -12,6 +12,7 @@ jest.mock('src/shared/fetch-html', () => ({ fetchHtml: jest.fn() }));
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { randomUUID } from 'crypto';
 import { Prisma } from 'generated/prisma/client';
 import type { ApiKeyContext, ApiKeyService } from 'src/apikey/apikey.service';
 import type { BillingContext, PlanService } from 'src/billing/plan.service';
@@ -21,19 +22,27 @@ import type { PrismaService } from 'src/prisma/prisma.service';
 import type { ProjectRepository } from 'src/project/project.repo';
 import type { RealtimeGateway } from 'src/realtime/realtime.gateway';
 import { ApiKeyScope } from 'src/shared/constants/apikey.constants';
-import { AiStatus, PinStatus } from 'src/shared/constants/pin.constants';
+import {
+  AI_QUEUED_SWEEP_DELAY_MS,
+  AI_WORKING_SWEEP_DELAY_MS,
+  AiStatus,
+  PinStatus,
+} from 'src/shared/constants/pin.constants';
 import { BillingEntityType, PlanTier, SubscriptionStatus } from 'src/shared/constants/plan.constants';
 import { fetchHtml } from 'src/shared/fetch-html';
 import { SharedUserRepository } from 'src/shared/repository/sharedUser.repo';
 import type { AccessService } from 'src/shared/service/access.service';
+import type { AiSweepScheduler } from 'src/shared/service/ai-sweep-scheduler.service';
 import type { StorageService } from 'src/storage/storage.service';
 import type { VersionRepository } from 'src/version/version.repo';
 import { ChunkSessionService } from './chunk-session.service';
 import { McpApplyService } from './mcp-apply.service';
+import type { McpChunkRepository } from './mcp-chunk.repo';
 import { McpFeedbackService } from './mcp-feedback.service';
 import { McpProjectRepository } from './mcp-project.repo';
 import { McpScopeService } from './mcp-scope.service';
 import { McpSourceService } from './mcp-source.service';
+import type { McpWatchLeaseRepository } from './mcp-watch-lease.repo';
 import { McpServerFactory } from './mcp.server';
 import { WatchSessionService } from './watch-session.service';
 
@@ -688,6 +697,62 @@ const createMocks = (world: World) => {
   };
 };
 
+const createChunkRepository = (): McpChunkRepository => {
+  const sessions = new Map<
+    string,
+    { projectId: string; bytes: number; createdAt: Date; contents: string[] }
+  >();
+  const chunkRepository = {
+    createSession: (projectId: string) => {
+      const sessionId = randomUUID();
+      sessions.set(sessionId, { projectId, bytes: 0, createdAt: new Date(), contents: [] });
+      return Promise.resolve(sessionId);
+    },
+    findSession: (sessionId: string) => {
+      const session = sessions.get(sessionId);
+      if (!session) return Promise.resolve(null);
+      const { contents, ...record } = session;
+      return Promise.resolve({ ...record, chunkCount: contents.length });
+    },
+    appendChunk: (sessionId: string, seq: number, content: string, bytes: number) => {
+      const session = sessions.get(sessionId);
+      if (session) {
+        session.contents[seq] = content;
+        session.bytes += bytes;
+      }
+      return Promise.resolve();
+    },
+    findChunkContents: (sessionId: string) => Promise.resolve([...(sessions.get(sessionId)?.contents ?? [])]),
+    deleteSession: (sessionId: string) => {
+      sessions.delete(sessionId);
+      return Promise.resolve();
+    },
+  };
+  return chunkRepository as unknown as McpChunkRepository;
+};
+
+const createWatchLeases = () => {
+  const leases = new Map<string, { entityKey: string; expiresAt: Date }>();
+  const countActive = (entityKey: string, now: Date) =>
+    [...leases.values()].filter((lease) => lease.entityKey === entityKey && lease.expiresAt > now).length;
+  const leaseRepository = {
+    countActive: (entityKey: string, now: Date) => Promise.resolve(countActive(entityKey, now)),
+    create: (entityKey: string, expiresAt: Date) => {
+      const leaseId = randomUUID();
+      leases.set(leaseId, { entityKey, expiresAt });
+      return Promise.resolve(leaseId);
+    },
+    deleteById: (leaseId: string) => {
+      leases.delete(leaseId);
+      return Promise.resolve();
+    },
+  };
+  return {
+    activeCount: (entityKey: string) => countActive(entityKey, new Date()),
+    repository: leaseRepository as unknown as McpWatchLeaseRepository,
+  };
+};
+
 interface Step {
   call: string;
   result: string;
@@ -719,8 +784,16 @@ const openHarness = async (world: World, ctx: ApiKeyContext, abortSignal?: Abort
     new SharedUserRepository(mocks.prisma),
   );
   const source = new McpSourceService(mocks.storage, mocks.versionRepo, mocks.planService);
-  const chunkSessions = new ChunkSessionService();
-  const watchSessions = new WatchSessionService();
+  const chunkSessions = new ChunkSessionService(createChunkRepository());
+  const watchLeases = createWatchLeases();
+  const watchSessions = new WatchSessionService(watchLeases.repository);
+  const sweepDelays: number[] = [];
+  const aiSweepScheduler = {
+    scheduleSweep: (delayMs: number) => {
+      sweepDelays.push(delayMs);
+      return Promise.resolve();
+    },
+  } as unknown as AiSweepScheduler;
   const apply = new McpApplyService(
     mocks.pinRepo,
     mocks.versionRepo,
@@ -739,6 +812,7 @@ const openHarness = async (world: World, ctx: ApiKeyContext, abortSignal?: Abort
     mocks.planService,
     mocks.notificationService,
     watchSessions,
+    aiSweepScheduler,
   );
   const apiKeyService = {
     recordUsage: (_keyId: string, bytes: number) => mocks.record('recordUsage', bytes),
@@ -778,11 +852,8 @@ const openHarness = async (world: World, ctx: ApiKeyContext, abortSignal?: Abort
     return { done: () => finish(name, args, pending) };
   };
   const step = (name: string, args: Record<string, unknown> = {}) => start(name, args).done();
-  const close = async () => {
-    chunkSessions.onModuleDestroy();
-    await client.close();
-  };
-  return { client, transcript, step, start, close, world, watchSessions };
+  const close = () => client.close();
+  return { client, transcript, step, start, close, world, watchSessions: watchLeases, sweepDelays };
 };
 
 type Harness = Awaited<ReturnType<typeof openHarness>>;
@@ -1906,11 +1977,52 @@ describe('MCP tools golden output', () => {
         await jest.advanceTimersByTimeAsync(0);
         await pending.done();
         expect(watchSessions.activeCount('USER:user-owner')).toBe(0);
-        expect(jest.getTimerCount()).toBeLessThanOrEqual(1);
+        expect(jest.getTimerCount()).toBe(0);
       },
       controller.signal,
     );
     expect({ alreadyAborted, abortedMidSleep }).toMatchSnapshot();
+  });
+
+  it('AI sweep — one schedule per tool call that queues, claims or refreshes a pin', async () => {
+    const world = createWorld({
+      pins: [
+        pin({ id: 'pin-status' }),
+        pin({ id: 'pin-new' }),
+        pin({ id: 'pin-queued', aiStatus: AiStatus.QUEUED }),
+        pin({ id: 'pin-working', aiStatus: AiStatus.WORKING, aiAttempts: 1 }),
+        pin({ id: 'pin-exhausted', aiStatus: AiStatus.QUEUED, aiAttempts: 3 }),
+        pin({ id: 'pin-requeued', aiStatus: AiStatus.QUEUED }),
+      ],
+    });
+    await run(world, OWNER_KEY, async ({ step, start, sweepDelays, world: state }) => {
+      const sweepsOf = async (name: string, args: Record<string, unknown>) => {
+        await step(name, { project: 'demo-shop', ...args });
+        return sweepDelays.splice(0);
+      };
+      const statusSweeps = (status: string) => sweepsOf('set_ai_status', { pin_id: 'pin-status', status });
+      expect(await statusSweeps('queued')).toEqual([AI_QUEUED_SWEEP_DELAY_MS]);
+      expect(await statusSweeps('working')).toEqual([AI_WORKING_SWEEP_DELAY_MS]);
+      expect(await statusSweeps('finishing')).toEqual([AI_WORKING_SWEEP_DELAY_MS]);
+      expect(await statusSweeps('failed')).toEqual([]);
+      expect(await statusSweeps('applied')).toEqual([]);
+
+      expect(await sweepsOf('get_prompt', { pinIds: ['pin-new', 'pin-queued'] })).toEqual([
+        AI_WORKING_SWEEP_DELAY_MS,
+      ]);
+      expect(await sweepsOf('get_prompt', { pinIds: ['pin-working'] })).toEqual([AI_WORKING_SWEEP_DELAY_MS]);
+      expect(await sweepsOf('get_prompt', { pinIds: ['pin-exhausted'] })).toEqual([]);
+      state.touchError = true;
+      expect(await sweepsOf('get_prompt', { pinIds: ['pin-working'] })).toEqual([]);
+      state.touchError = false;
+
+      expect(await sweepsOf('watch_feedback', {})).toEqual([AI_WORKING_SWEEP_DELAY_MS]);
+      const idleWatch = start('watch_feedback', { project: 'demo-shop', max_wait: 1 });
+      await jest.advanceTimersByTimeAsync(2000);
+      await idleWatch.done();
+      expect(sweepDelays).toEqual([]);
+    });
+    expect(world.pins.find((row) => row.id === 'pin-requeued')?.aiStatus).toBe(AiStatus.WORKING);
   });
 
   it('input validation messages', async () => {
