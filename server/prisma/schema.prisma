@@ -430,10 +430,10 @@ model Pin {
   mentions Json?
 
   // Live AI indicator: trạng thái + note tiến độ + thời điểm đổi (widget render timer).
-  aiStatus     AiStatus?
-  aiStatusNote String?
-  aiStatusAt   DateTime?
-  aiAttempts   Int       @default(0)
+  aiStatus        AiStatus?
+  aiStatusNote    String?
+  aiStatusAt      DateTime?
+  aiAttempts      Int       @default(0)
   // Người tag agent (kích hoạt AI sửa) — để báo lại khi AI apply xong/thất bại. null = không ai tag.
   aiRequestedById String?
 
@@ -835,4 +835,43 @@ model UserActivityLog {
   @@index([action])
   @@index([createdAt(sort: Desc)])
   @@map("user_activity_logs")
+}
+
+model McpChunkSession {
+  id        String     @id @default(uuid())
+  projectId String
+  bytes     Int        @default(0)
+  createdAt DateTime   @default(now())
+  chunks    McpChunk[]
+
+  @@index([createdAt])
+  @@map("mcp_chunk_sessions")
+}
+
+model McpChunk {
+  sessionId String
+  seq       Int
+  content   String
+  session   McpChunkSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, seq])
+  @@map("mcp_chunks")
+}
+
+model McpWatchLease {
+  id        String   @id @default(uuid())
+  entityKey String
+  expiresAt DateTime
+
+  @@index([entityKey, expiresAt])
+  @@map("mcp_watch_leases")
+}
+
+model ThrottleHit {
+  key       String   @id
+  hits      Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("throttle_hits")
 }

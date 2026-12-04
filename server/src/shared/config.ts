@@ -83,6 +83,20 @@ const configSchema = z
     LEMON_WEBHOOK_SECRET: z.string().optional(),
     LEMON_VARIANT_PRO: z.string().optional(),
     LEMON_VARIANT_MAX: z.string().optional(),
+
+    DATABASE_IAM_AUTH: z
+      .string()
+      .optional()
+      .transform((value) => value === 'true'),
+
+    ORIGIN_VERIFY_SECRET: z.string().optional(),
+    CRON_SECRET: z.string().optional(),
+    AI_SWEEP_SCHEDULER_ROLE_ARN: z.string().optional(),
+    AI_SWEEP_TARGET_ARN: z.string().optional(),
+
+    REALTIME_TOKEN_SECRET: z.string().optional(),
+    APPSYNC_HTTP_DOMAIN: z.string().optional(),
+    APPSYNC_REALTIME_DOMAIN: z.string().optional(),
   })
   .superRefine((cfg, ctx) => {
     // These constraints apply only in production (dev allows short secrets / non-secure cookies for convenience).

@@ -10,6 +10,7 @@ import { AccessRepository } from './repository/access.repo';
 import { CleanupRepository } from './repository/cleanup.repo';
 import { SharedUserRepository } from './repository/sharedUser.repo';
 import { AccessService } from './service/access.service';
+import { AiSweepScheduler } from './service/ai-sweep-scheduler.service';
 import { CleanupService } from './service/cleanup.service';
 import { EmailService } from './service/email.service';
 import { HashingService } from './service/hashing.service';
@@ -31,6 +32,7 @@ import { TwoFactorAuthService } from './service/twoFactor.service';
     AccessService,
     InMemoryCacheService,
     CleanupService,
+    AiSweepScheduler,
     AccessTokenGuard,
     // ThrottlerGuard runs first (blocks DoS before auth) — applies to every route, including /mcp.
     { provide: APP_GUARD, useClass: ThrottlerGuard },
@@ -46,6 +48,7 @@ import { TwoFactorAuthService } from './service/twoFactor.service';
     SharedUserRepository,
     AccessService,
     InMemoryCacheService,
+    AiSweepScheduler,
   ],
 })
 export class SharedModule {}
