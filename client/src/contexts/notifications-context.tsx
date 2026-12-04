@@ -1,13 +1,11 @@
-import { API_BASE_URL, getRefreshedSession, tokenStore } from '@/axios'
 import { useAuth } from '@/contexts/auth-context'
+import type { RealtimeEvent } from '@/lib/realtime-client'
 import {
   notificationService,
   type AppNotification,
 } from '@/services/notificationService'
-import type {
-  ClientToServerEvents,
-  ServerToClientEvents,
-} from '@/services/realtimeEvents'
+import { userChannel, type UserEvent } from '@/services/realtimeEvents'
+import { realtimeService } from '@/services/realtimeService'
 import {
   createContext,
   useCallback,
@@ -16,7 +14,6 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { io, type Socket } from 'socket.io-client'
 
 const PAGE_SIZE = 20
 
@@ -50,37 +47,21 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     // genuinely new notification from a realtime echo of one we already have —
     // only new ones may bump unreadCount.
     const knownIds = new Set<string>()
+    let latestSync = 0
     const sync = async () => {
-      try {
-        const page = await notificationService.list({ limit: PAGE_SIZE })
-        if (disposed) return
-        knownIds.clear()
-        for (const n of page.data) knownIds.add(n.id)
-        setNotifications(page.data)
-        setUnreadCount(page.unreadCount)
-        setNextCursor(page.nextCursor)
-      } catch {
-        // Fail silently; the next reconnect will re-sync
-      }
+      const current = ++latestSync
+      const page = await notificationService
+        .list({ limit: PAGE_SIZE })
+        .catch(() => null)
+      if (!page || disposed || current !== latestSync) return
+      knownIds.clear()
+      for (const n of page.data) knownIds.add(n.id)
+      setNotifications(page.data)
+      setUnreadCount(page.unreadCount)
+      setNextCursor(page.nextCursor)
     }
 
-    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io(
-      API_BASE_URL,
-      {
-        withCredentials: true,
-        // The in-memory token may have expired while the tab slept — refresh the session
-        // first so the handshake isn't silently downgraded to guest. On a transient
-        // refresh failure fall back to whatever token is currently in store.
-        auth: (cb) => {
-          const respond = () => cb({ token: tokenStore.get() ?? undefined })
-          if (!tokenStore.get()) return respond()
-          getRefreshedSession().then(respond).catch(respond)
-        },
-      },
-    )
-
-    socket.on('connect', () => void sync())
-    socket.on('notification:created', (notification) => {
+    const addNotification = (notification: AppNotification) => {
       const isNew = !knownIds.has(notification.id)
       knownIds.add(notification.id)
       setNotifications((prev) => [
@@ -88,11 +69,21 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         ...prev.filter((n) => n.id !== notification.id),
       ])
       if (isNew) setUnreadCount((count) => count + 1)
-    })
+    }
+
+    const handleUserEvent = (event: RealtimeEvent) => {
+      if (event.type !== 'notification:created') return
+      if (event.truncated) return void sync()
+      addNotification((event as UserEvent).payload)
+    }
+
+    const client = realtimeService.connect()
+    client.subscribe(userChannel(userId), handleUserEvent, () => void sync())
+    void sync()
 
     return () => {
       disposed = true
-      socket.disconnect()
+      client.close()
       setNotifications([])
       setUnreadCount(0)
       setNextCursor(null)

@@ -1,35 +1,19 @@
-import { API_BASE_URL, tokenStore } from '@/axios'
 import { adminService } from '@/services/adminService'
-import type { ServerToClientEvents } from '@/services/realtimeEvents'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
-import { io, type Socket } from 'socket.io-client'
+
+const PRESENCE_POLL_INTERVAL_MS = 30_000
 
 export function useAdminRealtime() {
-  // Initial snapshot over REST; the socket only pushes online-count deltas after this.
-  const { data: initial } = useQuery({
+  const { data, isSuccess } = useQuery({
     queryKey: ['admin', 'presence'],
     queryFn: () => adminService.presence(),
-    staleTime: 60_000,
+    staleTime: PRESENCE_POLL_INTERVAL_MS,
+    refetchInterval: PRESENCE_POLL_INTERVAL_MS,
   })
 
-  const [onlineCount, setOnlineCount] = useState<number | null>(null)
-  const [connected, setConnected] = useState(false)
-
-  useEffect(() => {
-    const socket: Socket<ServerToClientEvents> = io(API_BASE_URL, {
-      withCredentials: true,
-      auth: (cb) => cb({ token: tokenStore.get() ?? undefined }),
-    })
-    socket.on('connect', () => setConnected(true))
-    socket.on('disconnect', () => setConnected(false))
-    socket.on('admin:presence', ({ online }) => setOnlineCount(online))
-    return () => void socket.disconnect()
-  }, [])
-
   return {
-    online: onlineCount ?? initial?.online ?? 0,
-    onlineUserIds: new Set(initial?.userIds ?? []),
-    connected,
+    online: data?.online ?? 0,
+    onlineUserIds: new Set(data?.userIds ?? []),
+    connected: isSuccess,
   }
 }

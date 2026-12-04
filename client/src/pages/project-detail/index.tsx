@@ -116,6 +116,7 @@ export default function ProjectDetail() {
         setPins((prev) => prev.map(merge))
         setOpenPin((cur) => (cur ? merge(cur) : cur))
       },
+      onPinsStale: () => void loadPins(),
     },
   })
 

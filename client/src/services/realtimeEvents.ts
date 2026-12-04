@@ -1,50 +1,65 @@
 import type { AppNotification } from '@/services/notificationService'
 import type { Pin, PinComment } from '@/services/pinService'
+import { z } from 'zod'
 
-export interface PresenceUser {
-  clientId: string
-  userId: string | null
-  name: string
+const PEER_NAME_MAX_LENGTH = 100
+
+const peerIdentitySchema = z.object({
+  clientId: z.string(),
+  userId: z.string().nullable(),
+  name: z.string().max(PEER_NAME_MAX_LENGTH),
+})
+
+const cursorSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  sx: z.number(),
+  sy: z.number(),
+})
+
+export const peerEventSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('presence:ping'), payload: peerIdentitySchema }),
+  z.object({
+    type: z.literal('presence:leave'),
+    payload: z.object({ clientId: z.string() }),
+  }),
+  z.object({
+    type: z.literal('cursor:move'),
+    payload: cursorSchema.extend({ clientId: z.string() }),
+  }),
+  z.object({
+    type: z.literal('comment:typing'),
+    payload: z.object({
+      clientId: z.string(),
+      pinId: z.string(),
+      typing: z.boolean(),
+    }),
+  }),
+])
+
+export type PeerIdentity = z.infer<typeof peerIdentitySchema>
+export interface PresenceUser extends PeerIdentity {
   avatar: string | null
 }
+export type CursorPayload = z.infer<typeof cursorSchema>
+export type PeerEvent = z.infer<typeof peerEventSchema>
 
-export interface CursorPayload {
-  x: number
-  y: number
-  sx: number
-  sy: number
+export type ProjectEvent =
+  | { type: 'pin:created' | 'pin:status'; payload: Pin }
+  | { type: 'pin:deleted'; payload: { pinId: string } }
+  | { type: 'comment:created'; payload: PinComment }
+  | { type: 'prototype:updated' | 'agent:seen'; payload: { at: string } }
+
+export interface UserEvent {
+  type: 'notification:created'
+  payload: AppNotification
 }
 
-export interface ClientToServerEvents {
-  'project:join': (
-    p: { projectId: string; versionId?: string },
-    ack: (state: { users: PresenceUser[] }) => void,
-  ) => void
-  'project:leave': (p: { projectId: string }) => void
-  'cursor:move': (p: { projectId: string } & CursorPayload) => void
-  'comment:typing': (p: {
-    projectId: string
-    pinId: string
-    typing: boolean
-  }) => void
-}
+export const projectChannel = (projectId: string): string =>
+  `/markloop/project/${projectId}`
 
-export interface ServerToClientEvents {
-  'pin:created': (pin: Pin) => void
-  'pin:status': (pin: Pin) => void
-  'pin:deleted': (p: { pinId: string }) => void
-  'comment:created': (comment: PinComment) => void
-  'presence:state': (p: { users: PresenceUser[] }) => void
-  'presence:join': (user: PresenceUser) => void
-  'presence:leave': (p: { clientId: string }) => void
-  'cursor:update': (p: { clientId: string } & CursorPayload) => void
-  'comment:typing': (p: {
-    clientId: string
-    pinId: string
-    typing: boolean
-  }) => void
-  'agent:seen': (p: { at: string }) => void
-  'prototype:updated': (p: { at: string }) => void
-  'notification:created': (notification: AppNotification) => void
-  'admin:presence': (payload: { online: number }) => void
-}
+export const peersChannel = (projectId: string): string =>
+  `/markloop/peers/${projectId}`
+
+export const userChannel = (userId: string): string =>
+  `/markloop/user/${userId}`

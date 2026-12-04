@@ -200,6 +200,13 @@ export default function PublicPreview() {
     }
   }, [project])
 
+  const refreshPins = async () => {
+    const list = await reloadPins()
+    setOpenPin((cur) =>
+      cur ? (list.find((p) => p.id === cur.id) ?? cur) : cur,
+    )
+  }
+
   // Incremental pin-state patches. Shared by the realtime handlers AND the mutation
   // response paths (drawers, composer): the mutating user's own action is applied from
   // the HTTP response, so it works even when the socket is down (e.g. guests on private
@@ -233,11 +240,13 @@ export default function PublicPreview() {
     project?.id,
     {
       authorName: user?.name,
+      knownUsers: mentionUsers,
       handlers: {
         onPinCreated: applyPinCreated,
         onPinStatus: applyPinUpdated,
         onPinDeleted: applyPinDeleted,
         onCommentCreated: applyCommentCreated,
+        onPinsStale: () => void refreshPins(),
         onAgentSeen: (at) => setAgentSeenAt(at),
         // A new version went live → bump the cache-bust version and rebuild the iframe src
         // so the prototype reloads with the fresh HTML/CSS without a manual page reload.
@@ -607,12 +616,7 @@ export default function PublicPreview() {
                 setOpenPin(null)
                 if (mode === 'comment') changeMode('view')
               }}
-              onChanged={async () => {
-                const list = await reloadPins()
-                setOpenPin((cur) =>
-                  cur ? (list.find((p) => p.id === cur.id) ?? cur) : cur,
-                )
-              }}
+              onChanged={refreshPins}
               onPinUpdated={applyPinUpdated}
               onPinDeleted={applyPinDeleted}
               onCommentAdded={applyCommentCreated}

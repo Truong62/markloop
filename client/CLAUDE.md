@@ -12,7 +12,7 @@ yarn format          # Prettier write
 npx tsc -b --noEmit  # typecheck — must be clean
 ```
 
-There is no test runner; typecheck + running the app is how you verify.
+The only automated test is `yarn test` (Node's built-in runner, needs Node >= 22.18) for `src/lib/realtime-client.ts`; everything else is verified by typecheck + running the app.
 
 ## What this is
 
@@ -29,7 +29,7 @@ Tooling: **Yarn 4** (use `yarn`, not `npm`). `yarn dev` runs Vite. Requires `VIT
 - **Services** (`src/services/*`): thin typed wrappers over `api`, one per domain. Types mirror backend DTOs — keep in sync when payloads change.
 - **Prototype review** (`src/pages/public-preview.tsx`, the core feature): backend serves the prototype same-origin at `/projects/:id/prototype`, loaded in an iframe. A server-side bridge (`sarus.server/.../prototype-bridge.ts`) talks to the client via `postMessage` (hover/pick/cursor/scroll in; mode/pins/highlight out). Modes: view/edit/comment.
 - **Pin lifecycle** (`src/lib/pin-lifecycle.ts`): `OPEN→IN_PROGRESS→APPLIED→VERIFIED` (+`REOPENED`). `NEXT_ACTIONS`/`canDoStatus` **mirror the server's `pin.service`** — keep consistent.
-- **Realtime** (`src/hooks/useRealtime.ts`): Socket.IO per-project room for presence (cursors, typing) + live pin/comment sync via handlers. Event types in `services/realtimeEvents.ts`.
+- **Realtime** (`src/hooks/useRealtime.ts`): AWS AppSync Events over a plain WebSocket (`src/lib/realtime-client.ts`, token from `POST /realtime/token` via `services/realtimeService.ts`). Per project: a server-published channel for live pin/comment sync via handlers, and a peers channel where browsers publish presence pings, cursors and typing themselves. Channel names and event types in `services/realtimeEvents.ts`.
 - **Bundle handling** (`src/lib/bundle-html.ts`): splits uploaded HTML from CSS/SCSS, compiles SCSS in-browser (dart-sass), stores CSS separately.
 - **i18n** (`src/i18n/`): `react-i18next`, `en`/`vi`, persisted to `localStorage` (`sarus-lang`). Use `useTranslation()`; don't hardcode strings.
 

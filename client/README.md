@@ -21,7 +21,7 @@ The backend is a separate NestJS API at `../server`. Full product/feature/permis
 - shadcn/ui (`radix-nova`) + Radix + Tailwind v4 (config-less), `lucide-react`, `sonner`
 - `react-hook-form` + `zod` for forms
 - `react-i18next` (`en`/`vi`)
-- Socket.IO client for realtime presence/pin sync
+- AWS AppSync Events over a plain WebSocket (`src/lib/realtime-client.ts`, no dependency) for realtime presence/pin sync
 - Yarn 4 (use `yarn`, not `npm`)
 
 ## Getting started
