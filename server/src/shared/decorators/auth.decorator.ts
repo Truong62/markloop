@@ -13,4 +13,4 @@ export const Auth = (
   options: { condition: ConditionGuard } = { condition: ConditionGuard.And },
 ) => SetMetadata(AUTH_KEY, { authTypes, options });
 
-export const isPublish = () => Auth([AuthType.None], { condition: ConditionGuard.Or });
+export const Public = () => Auth([AuthType.None], { condition: ConditionGuard.Or });

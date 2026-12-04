@@ -3,7 +3,7 @@ import { Controller, Delete, Get, HttpStatus, Post, Req, Res } from '@nestjs/com
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { type ApiKeyContext, ApiKeyService } from 'src/apikey/apikey.service';
-import { isPublish } from 'src/shared/decorators/auth.decorator';
+import { Public } from 'src/shared/decorators/auth.decorator';
 import { McpServerFactory } from './mcp.server';
 
 const MCP_THROTTLE_LIMIT = 240;
@@ -19,7 +19,7 @@ const extractApiKey = (request: Request): string => {
 };
 
 @Controller('mcp')
-@isPublish()
+@Public()
 @Throttle({ default: { limit: MCP_THROTTLE_LIMIT, ttl: MCP_THROTTLE_TTL_MS } })
 export class McpController {
   constructor(

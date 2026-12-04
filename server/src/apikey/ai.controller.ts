@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ZodSerializerDto } from 'nestjs-zod';
 import { PinListResDTO, PinResDTO } from 'src/pin/pin.dto';
-import { isPublish } from 'src/shared/decorators/auth.decorator';
+import { Public } from 'src/shared/decorators/auth.decorator';
 import { VersionResDTO } from 'src/version/version.dto';
 import { AiService } from './ai.service';
 import { AiKeyGuard } from './aiKey.guard';
@@ -10,7 +10,7 @@ import { AiPushVersionBodyDTO } from './apikey.dto';
 import type { ApiKeyContext } from './apikey.service';
 
 @Controller('ai')
-@isPublish()
+@Public()
 @UseGuards(AiKeyGuard)
 export class AiController {
   constructor(private readonly aiService: AiService) {}

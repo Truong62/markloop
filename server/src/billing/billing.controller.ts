@@ -2,7 +2,7 @@ import { Body, Controller, Get, Headers, Post, Query, Req } from '@nestjs/common
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { ActiveUser } from 'src/shared/decorators/activeUser.decorator';
-import { isPublish } from 'src/shared/decorators/auth.decorator';
+import { Public } from 'src/shared/decorators/auth.decorator';
 import { BillingWebhookService } from './billing-webhook.service';
 import { ChangePlanBodyDTO, CheckoutBodyDTO, PortalBodyDTO } from './billing.dto';
 import { MissingStripeSignatureException } from './billing.error';
@@ -16,7 +16,7 @@ export class BillingController {
   ) {}
 
   @Get('plans')
-  @isPublish()
+  @Public()
   listPlans() {
     return this.billingService.listPlans();
   }
@@ -62,7 +62,7 @@ export class BillingController {
   }
 
   @Post('webhook')
-  @isPublish()
+  @Public()
   @SkipThrottle()
   async webhook(@Req() req: Request, @Headers('stripe-signature') signature: string) {
     if (!signature) throw MissingStripeSignatureException;
@@ -71,7 +71,7 @@ export class BillingController {
   }
 
   @Post('webhook/lemon')
-  @isPublish()
+  @Public()
   @SkipThrottle()
   async lemonWebhook(@Req() req: Request, @Headers('x-signature') signature: string) {
     await this.billingWebhookService.handleLemonWebhook(req.body as Buffer, signature);

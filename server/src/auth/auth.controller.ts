@@ -27,7 +27,7 @@ import {
   setRefreshCookie,
 } from 'src/shared/cookie.helper';
 import { ActiveUser } from 'src/shared/decorators/activeUser.decorator';
-import { isPublish } from 'src/shared/decorators/auth.decorator';
+import { Public } from 'src/shared/decorators/auth.decorator';
 import { Origin } from 'src/shared/decorators/origin.decorator';
 import { UserAgent } from 'src/shared/decorators/userAgent.decorator';
 import type { AccessTokenPayload } from 'src/shared/types/auth';
@@ -92,7 +92,7 @@ export class AuthController {
   }
 
   @Post('register')
-  @isPublish()
+  @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(OtpRequiredResDTO)
@@ -101,7 +101,7 @@ export class AuthController {
   }
 
   @Post('register/verify')
-  @isPublish()
+  @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle(VERIFY_THROTTLE)
   @ZodSerializerDto(AuthSuccessResDTO)
@@ -116,7 +116,7 @@ export class AuthController {
   }
 
   @Post('login')
-  @isPublish()
+  @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle(VERIFY_THROTTLE)
   @ZodSerializerDto(LoginResSchema)
@@ -133,7 +133,7 @@ export class AuthController {
   }
 
   @Post('login/verify')
-  @isPublish()
+  @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle(VERIFY_THROTTLE)
   @ZodSerializerDto(AuthSuccessResDTO)
@@ -149,7 +149,7 @@ export class AuthController {
   }
 
   @Post('otp/resend')
-  @isPublish()
+  @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(OtpRequiredResDTO)
@@ -158,7 +158,7 @@ export class AuthController {
   }
 
   @Post('forgot-password')
-  @isPublish()
+  @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(OtpRequiredResDTO)
@@ -167,7 +167,7 @@ export class AuthController {
   }
 
   @Post('forgot-password/verify')
-  @isPublish()
+  @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle(VERIFY_THROTTLE)
   @ZodSerializerDto(ForgotPasswordVerifiedResDTO)
@@ -176,7 +176,7 @@ export class AuthController {
   }
 
   @Post('forgot-password/reset')
-  @isPublish()
+  @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle(STRICT_THROTTLE)
   @ZodSerializerDto(AuthSuccessResDTO)
@@ -191,7 +191,7 @@ export class AuthController {
   }
 
   @Post('refresh-token')
-  @isPublish()
+  @Public()
   @HttpCode(HttpStatus.OK)
   @ZodSerializerDto(RefreshTokenResDTO)
   async refreshToken(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
@@ -214,7 +214,7 @@ export class AuthController {
   }
 
   @Get('google')
-  @isPublish()
+  @Public()
   @ZodSerializerDto(GoogleAuthUrlResDTO)
   getGoogleAuthLink(
     @UserAgent() userAgent: string,
@@ -227,7 +227,7 @@ export class AuthController {
   }
 
   @Get('google/callback')
-  @isPublish()
+  @Public()
   async googleCallback(
     @Query() query: { code: string; state?: string },
     @Req() req: Request,

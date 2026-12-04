@@ -1,6 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { AppService } from './app.service';
-import { isPublish } from './shared/decorators/auth.decorator';
+import { Public } from './shared/decorators/auth.decorator';
 
 @Controller()
 export class AppController {
@@ -12,7 +12,7 @@ export class AppController {
   }
 
   @Get('health')
-  @isPublish()
+  @Public()
   getHealth() {
     return this.appService.getHealth();
   }
