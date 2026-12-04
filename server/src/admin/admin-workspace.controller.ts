@@ -1,13 +1,13 @@
 import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ROLE_NAME } from 'src/shared/constants/role.constants';
-import { AdminActor } from 'src/shared/decorators/adminActor.decorator';
 import { Roles } from 'src/shared/decorators/roles.decorator';
+import { AdminActor } from './admin-actor.decorator';
 import { AdminWorkspaceService } from './admin-workspace.service';
+import { ADMIN_THROTTLE } from './admin.constants';
 import { AdminTransferWorkspaceOwnershipDTO, AdminWorkspaceListQueryDTO } from './admin.dto';
-import type { AdminActor as AdminActorType } from './audit.service';
 
-@Throttle({ default: { ttl: 60_000, limit: 60 } })
+@Throttle(ADMIN_THROTTLE)
 @Controller('admin/workspaces')
 @Roles(ROLE_NAME.ADMIN)
 export class AdminWorkspaceController {
@@ -19,18 +19,18 @@ export class AdminWorkspaceController {
   }
 
   @Get(':id')
-  detail(@Param('id') id: string) {
-    return this.adminWorkspaceService.detail(id);
+  getDetail(@Param('id') id: string) {
+    return this.adminWorkspaceService.getDetail(id);
   }
 
   @Delete(':id')
-  remove(@AdminActor() actor: AdminActorType, @Param('id') id: string) {
+  remove(@AdminActor() actor: AdminActor, @Param('id') id: string) {
     return this.adminWorkspaceService.remove(actor, id);
   }
 
   @Post(':id/transfer-ownership')
   transferOwnership(
-    @AdminActor() actor: AdminActorType,
+    @AdminActor() actor: AdminActor,
     @Param('id') id: string,
     @Body() body: AdminTransferWorkspaceOwnershipDTO,
   ) {

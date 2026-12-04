@@ -1,13 +1,13 @@
 import { Body, Controller, Delete, Get, Param, Patch, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ROLE_NAME } from 'src/shared/constants/role.constants';
-import { AdminActor } from 'src/shared/decorators/adminActor.decorator';
 import { Roles } from 'src/shared/decorators/roles.decorator';
+import { AdminActor } from './admin-actor.decorator';
 import { AdminProjectService } from './admin-project.service';
+import { ADMIN_THROTTLE } from './admin.constants';
 import { AdminProjectListQueryDTO, AdminUpdateProjectDTO } from './admin.dto';
-import type { AdminActor as AdminActorType } from './audit.service';
 
-@Throttle({ default: { ttl: 60_000, limit: 60 } })
+@Throttle(ADMIN_THROTTLE)
 @Controller('admin/projects')
 @Roles(ROLE_NAME.ADMIN)
 export class AdminProjectController {
@@ -19,17 +19,17 @@ export class AdminProjectController {
   }
 
   @Get(':id')
-  detail(@Param('id') id: string) {
-    return this.adminProjectService.detail(id);
+  getDetail(@Param('id') id: string) {
+    return this.adminProjectService.getDetail(id);
   }
 
   @Patch(':id')
-  update(@AdminActor() actor: AdminActorType, @Param('id') id: string, @Body() body: AdminUpdateProjectDTO) {
+  update(@AdminActor() actor: AdminActor, @Param('id') id: string, @Body() body: AdminUpdateProjectDTO) {
     return this.adminProjectService.update(actor, id, body);
   }
 
   @Delete(':id')
-  remove(@AdminActor() actor: AdminActorType, @Param('id') id: string) {
+  remove(@AdminActor() actor: AdminActor, @Param('id') id: string) {
     return this.adminProjectService.remove(actor, id);
   }
 }

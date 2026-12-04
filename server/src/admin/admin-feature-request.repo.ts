@@ -1,31 +1,27 @@
 import { Injectable } from '@nestjs/common';
-import { type FeatureRequestStatus, Prisma } from 'generated/prisma/client';
+import type { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
-
-const authorSelect = { id: true, name: true, avatar: true } satisfies Prisma.UserSelect;
+import { userBasicSelect } from 'src/shared/repository/select';
+import { toSkipTake } from './admin-pagination';
+import type {
+  AdminCreateFeatureRequestDTO,
+  AdminFeatureRequestListQueryDTO,
+  AdminUpdateFeatureRequestDTO,
+} from './admin.dto';
 
 const adminInclude = {
-  user: { select: authorSelect },
+  user: { select: userBasicSelect },
   _count: { select: { votes: true, comments: true } },
 } satisfies Prisma.FeatureRequestInclude;
 
 export type AdminFeatureRequestRow = Prisma.FeatureRequestGetPayload<{ include: typeof adminInclude }>;
-
-export type AdminFeatureRequestListParams = {
-  page: number;
-  pageSize: number;
-  sortBy?: 'createdAt' | 'votes' | 'status';
-  sortDir: 'asc' | 'desc';
-  status?: FeatureRequestStatus;
-  published?: boolean;
-};
 
 @Injectable()
 export class AdminFeatureRequestRepo {
   constructor(private readonly prismaService: PrismaService) {}
 
   async findMany(
-    params: AdminFeatureRequestListParams,
+    params: AdminFeatureRequestListQueryDTO,
   ): Promise<{ rows: AdminFeatureRequestRow[]; total: number }> {
     const where: Prisma.FeatureRequestWhereInput = {
       ...(params.status ? { status: params.status } : {}),
@@ -43,8 +39,7 @@ export class AdminFeatureRequestRepo {
         where,
         include: adminInclude,
         orderBy,
-        skip: (params.page - 1) * params.pageSize,
-        take: params.pageSize,
+        ...toSkipTake(params),
       }),
       this.prismaService.featureRequest.count({ where }),
     ]);
@@ -55,25 +50,11 @@ export class AdminFeatureRequestRepo {
     return this.prismaService.featureRequest.findUnique({ where: { id }, include: adminInclude });
   }
 
-  create(data: {
-    userId: string;
-    title: string;
-    description: string;
-    status?: FeatureRequestStatus;
-    isPublished?: boolean;
-  }): Promise<AdminFeatureRequestRow> {
+  create(data: AdminCreateFeatureRequestDTO & { userId: string }): Promise<AdminFeatureRequestRow> {
     return this.prismaService.featureRequest.create({ data, include: adminInclude });
   }
 
-  update(
-    id: string,
-    data: {
-      title?: string;
-      description?: string;
-      status?: FeatureRequestStatus;
-      isPublished?: boolean;
-    },
-  ): Promise<AdminFeatureRequestRow> {
+  update(id: string, data: AdminUpdateFeatureRequestDTO): Promise<AdminFeatureRequestRow> {
     return this.prismaService.featureRequest.update({ where: { id }, data, include: adminInclude });
   }
 

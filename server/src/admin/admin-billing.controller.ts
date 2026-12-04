@@ -1,18 +1,18 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ROLE_NAME } from 'src/shared/constants/role.constants';
-import { AdminActor } from 'src/shared/decorators/adminActor.decorator';
 import { Roles } from 'src/shared/decorators/roles.decorator';
+import { AdminActor } from './admin-actor.decorator';
 import { AdminBillingService } from './admin-billing.service';
+import { ADMIN_THROTTLE } from './admin.constants';
 import {
   AdminCreateDiscountDTO,
   AdminFeaturePromoDTO,
   AdminSubscriptionListQueryDTO,
   AdminUpdatePlanDTO,
 } from './admin.dto';
-import type { AdminActor as AdminActorType } from './audit.service';
 
-@Throttle({ default: { ttl: 60_000, limit: 60 } })
+@Throttle(ADMIN_THROTTLE)
 @Controller('admin')
 @Roles(ROLE_NAME.ADMIN)
 export class AdminBillingController {
@@ -29,12 +29,12 @@ export class AdminBillingController {
   }
 
   @Patch('plans/:id')
-  updatePlan(@AdminActor() actor: AdminActorType, @Param('id') id: string, @Body() body: AdminUpdatePlanDTO) {
+  updatePlan(@AdminActor() actor: AdminActor, @Param('id') id: string, @Body() body: AdminUpdatePlanDTO) {
     return this.adminBillingService.updatePlan(actor, id, body);
   }
 
   @Post('subscriptions/:id/cancel')
-  cancelSubscription(@AdminActor() actor: AdminActorType, @Param('id') id: string) {
+  cancelSubscription(@AdminActor() actor: AdminActor, @Param('id') id: string) {
     return this.adminBillingService.cancelSubscription(actor, id);
   }
 
@@ -44,12 +44,12 @@ export class AdminBillingController {
   }
 
   @Post('discounts')
-  createDiscount(@AdminActor() actor: AdminActorType, @Body() body: AdminCreateDiscountDTO) {
+  createDiscount(@AdminActor() actor: AdminActor, @Body() body: AdminCreateDiscountDTO) {
     return this.adminBillingService.createDiscount(actor, body);
   }
 
   @Delete('discounts/:id')
-  deleteDiscount(@AdminActor() actor: AdminActorType, @Param('id') id: string) {
+  deleteDiscount(@AdminActor() actor: AdminActor, @Param('id') id: string) {
     return this.adminBillingService.deleteDiscount(actor, id);
   }
 
@@ -59,12 +59,12 @@ export class AdminBillingController {
   }
 
   @Post('promo/featured')
-  featurePromo(@AdminActor() actor: AdminActorType, @Body() body: AdminFeaturePromoDTO) {
+  featurePromo(@AdminActor() actor: AdminActor, @Body() body: AdminFeaturePromoDTO) {
     return this.adminBillingService.featurePromo(actor, body);
   }
 
   @Delete('promo/featured')
-  unfeaturePromo(@AdminActor() actor: AdminActorType) {
+  unfeaturePromo(@AdminActor() actor: AdminActor) {
     return this.adminBillingService.unfeaturePromo(actor);
   }
 }

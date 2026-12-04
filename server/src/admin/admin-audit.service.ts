@@ -1,56 +1,29 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from 'generated/prisma/client';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { AdminAuditRepo } from './admin-audit.repo';
+import { toPage } from './admin-pagination';
+import { AdminUserRepo } from './admin-user.repo';
+import { UNKNOWN_NAME } from './admin.constants';
+import type { AdminAuditListQueryDTO } from './admin.dto';
 
 @Injectable()
 export class AdminAuditService {
-  constructor(private readonly prismaService: PrismaService) {}
+  constructor(
+    private readonly adminAuditRepo: AdminAuditRepo,
+    private readonly adminUserRepo: AdminUserRepo,
+  ) {}
 
-  async list(params: {
-    page: number;
-    pageSize: number;
-    action?: string;
-    actorId?: string;
-    from?: Date;
-    to?: Date;
-    sortBy?: 'createdAt';
-    sortDir?: 'asc' | 'desc';
-  }) {
-    const where: Prisma.AdminAuditLogWhereInput = {
-      ...(params.action ? { action: params.action } : {}),
-      ...(params.actorId ? { actorId: params.actorId } : {}),
-      ...(params.from || params.to
-        ? {
-            createdAt: {
-              ...(params.from ? { gte: params.from } : {}),
-              ...(params.to ? { lte: params.to } : {}),
-            },
-          }
-        : {}),
-    };
-
-    const [rows, total] = await Promise.all([
-      this.prismaService.adminAuditLog.findMany({
-        where,
-        orderBy: { [params.sortBy ?? 'createdAt']: params.sortDir ?? 'desc' },
-        skip: (params.page - 1) * params.pageSize,
-        take: params.pageSize,
-      }),
-      this.prismaService.adminAuditLog.count({ where }),
-    ]);
+  async list(params: AdminAuditListQueryDTO) {
+    const { rows, total } = await this.adminAuditRepo.findMany(params);
 
     const actorIds = [...new Set(rows.map((row) => row.actorId))];
-    const actors = await this.prismaService.user.findMany({
-      where: { id: { in: actorIds } },
-      select: { id: true, name: true },
-    });
+    const actors = await this.adminUserRepo.findNamesByIds(actorIds);
     const nameById = new Map(actors.map((actor) => [actor.id, actor.name]));
 
-    return {
-      items: rows.map((row) => ({
+    return toPage(
+      rows.map((row) => ({
         id: row.id,
         actorId: row.actorId,
-        actorName: nameById.get(row.actorId) ?? '—',
+        actorName: nameById.get(row.actorId) ?? UNKNOWN_NAME,
         action: row.action,
         targetType: row.targetType,
         targetId: row.targetId,
@@ -58,8 +31,7 @@ export class AdminAuditService {
         createdAt: row.createdAt,
       })),
       total,
-      page: params.page,
-      pageSize: params.pageSize,
-    };
+      params,
+    );
   }
 }

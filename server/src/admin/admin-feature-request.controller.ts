@@ -1,17 +1,17 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ROLE_NAME } from 'src/shared/constants/role.constants';
-import { AdminActor } from 'src/shared/decorators/adminActor.decorator';
 import { Roles } from 'src/shared/decorators/roles.decorator';
+import { AdminActor } from './admin-actor.decorator';
 import { AdminFeatureRequestService } from './admin-feature-request.service';
+import { ADMIN_THROTTLE } from './admin.constants';
 import {
   AdminCreateFeatureRequestDTO,
   AdminFeatureRequestListQueryDTO,
   AdminUpdateFeatureRequestDTO,
 } from './admin.dto';
-import type { AdminActor as AdminActorType } from './audit.service';
 
-@Throttle({ default: { ttl: 60_000, limit: 60 } })
+@Throttle(ADMIN_THROTTLE)
 @Controller('admin/feature-requests')
 @Roles(ROLE_NAME.ADMIN)
 export class AdminFeatureRequestController {
@@ -23,13 +23,13 @@ export class AdminFeatureRequestController {
   }
 
   @Post()
-  create(@AdminActor() actor: AdminActorType, @Body() body: AdminCreateFeatureRequestDTO) {
+  create(@AdminActor() actor: AdminActor, @Body() body: AdminCreateFeatureRequestDTO) {
     return this.adminFeatureRequestService.create(actor, body);
   }
 
   @Patch(':id')
   update(
-    @AdminActor() actor: AdminActorType,
+    @AdminActor() actor: AdminActor,
     @Param('id') id: string,
     @Body() body: AdminUpdateFeatureRequestDTO,
   ) {
@@ -37,7 +37,7 @@ export class AdminFeatureRequestController {
   }
 
   @Delete(':id')
-  remove(@AdminActor() actor: AdminActorType, @Param('id') id: string) {
+  remove(@AdminActor() actor: AdminActor, @Param('id') id: string) {
     return this.adminFeatureRequestService.remove(actor, id);
   }
 }

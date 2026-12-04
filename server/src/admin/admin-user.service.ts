@@ -1,12 +1,17 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { UserStatus } from 'generated/prisma/client';
 import { BillingService } from 'src/billing/billing.service';
 import { BillingEntityType } from 'src/shared/constants/plan.constants';
 import { ROLE_NAME } from 'src/shared/constants/role.constants';
 import { TokenService } from 'src/shared/service/token.service';
 import { keyToPublicUrl } from 'src/storage/object-url';
+import type { AdminActor } from './admin-actor.decorator';
+import { toPage } from './admin-pagination';
 import { AdminUserRepo, type AdminUserDetailRow, type AdminUserRow } from './admin-user.repo';
-import { AuditService, type AdminActor } from './audit.service';
+import type { AdminUpdateUserDTO, AdminUserListQueryDTO } from './admin.dto';
+import { AuditService } from './audit.service';
+
+const IMPERSONATION_TOKEN_TTL = '30m';
+const IMPERSONATION_DEVICE_ID = 'impersonation';
 
 const toAdminUser = (user: AdminUserRow) => ({
   id: user.id,
@@ -41,29 +46,21 @@ export class AdminUserService {
     private readonly billingService: BillingService,
   ) {}
 
-  async list(params: {
-    query?: string;
-    status?: string;
-    roleId?: string;
-    page: number;
-    pageSize: number;
-    sortBy?: 'createdAt' | 'email' | 'name' | 'status';
-    sortDir?: 'asc' | 'desc';
-  }) {
+  async list(params: AdminUserListQueryDTO) {
     const { rows, total } = await this.adminUserRepo.findMany(params);
-    return { items: rows.map(toAdminUser), total, page: params.page, pageSize: params.pageSize };
+    return toPage(rows.map(toAdminUser), total, params);
   }
 
-  async detail(id: string) {
+  async getDetail(id: string) {
     const user = await this.adminUserRepo.findById(id);
     if (!user) throw new NotFoundException('User not found');
     const lastSeen = await this.adminUserRepo.findLastSeen(id);
     return toAdminUserDetail(user, lastSeen);
   }
 
-  async update(actor: AdminActor, id: string, data: { status?: UserStatus; roleId?: string }) {
+  async update(actor: AdminActor, id: string, data: AdminUpdateUserDTO) {
     const user = await this.adminUserRepo.update(id, data);
-    await this.auditService.log(actor, 'user.update', 'user', id, data);
+    await this.auditService.log(actor, 'user.update', 'user', id, { ...data });
     return toAdminUser(user);
   }
 
@@ -90,24 +87,21 @@ export class AdminUserService {
   async impersonate(actor: AdminActor, targetId: string) {
     const target = await this.adminUserRepo.findById(targetId);
     if (!target) throw new NotFoundException('User not found');
-    // Never impersonate another admin — that would let one admin silently act as any other admin.
     if (target.role.name === ROLE_NAME.ADMIN) {
       throw new ForbiddenException('Cannot impersonate an admin account');
     }
 
-    const device = await this.adminUserRepo.findActiveDeviceId(targetId);
-    // Short-lived token so an impersonation session can't outlive its purpose.
+    const activeDeviceId = await this.adminUserRepo.findActiveDeviceId(targetId);
     const accessToken = this.tokenService.signAccessToken(
       {
         userId: target.id,
-        deviceId: device?.id ?? 'impersonation',
+        deviceId: activeDeviceId ?? IMPERSONATION_DEVICE_ID,
         roleId: target.roleId,
         roleName: target.role.name,
       },
-      '30m',
+      IMPERSONATION_TOKEN_TTL,
     );
 
-    // Record who impersonated whom for the audit trail (actions taken are otherwise attributed to the target).
     await this.auditService.log(actor, 'user.impersonate', 'user', targetId, { impersonatedBy: actor.id });
     return { accessToken };
   }

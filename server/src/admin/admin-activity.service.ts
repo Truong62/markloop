@@ -1,56 +1,31 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from 'generated/prisma/client';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { AdminActivityRepo } from './admin-activity.repo';
+import { toPage } from './admin-pagination';
+import { AdminUserRepo } from './admin-user.repo';
+import { UNKNOWN_NAME } from './admin.constants';
+import type { AdminActivityListQueryDTO } from './admin.dto';
+
+const USER_ACTIVITY_TIMELINE_LIMIT = 30;
 
 @Injectable()
 export class AdminActivityService {
-  constructor(private readonly prismaService: PrismaService) {}
+  constructor(
+    private readonly adminActivityRepo: AdminActivityRepo,
+    private readonly adminUserRepo: AdminUserRepo,
+  ) {}
 
-  async list(params: {
-    page: number;
-    pageSize: number;
-    userId?: string;
-    action?: string;
-    from?: Date;
-    to?: Date;
-    sortBy?: 'createdAt';
-    sortDir?: 'asc' | 'desc';
-  }) {
-    const where: Prisma.UserActivityLogWhereInput = {
-      ...(params.userId ? { userId: params.userId } : {}),
-      ...(params.action ? { action: params.action } : {}),
-      ...(params.from || params.to
-        ? {
-            createdAt: {
-              ...(params.from ? { gte: params.from } : {}),
-              ...(params.to ? { lte: params.to } : {}),
-            },
-          }
-        : {}),
-    };
-
-    const [rows, total] = await Promise.all([
-      this.prismaService.userActivityLog.findMany({
-        where,
-        orderBy: { [params.sortBy ?? 'createdAt']: params.sortDir ?? 'desc' },
-        skip: (params.page - 1) * params.pageSize,
-        take: params.pageSize,
-      }),
-      this.prismaService.userActivityLog.count({ where }),
-    ]);
+  async list(params: AdminActivityListQueryDTO) {
+    const { rows, total } = await this.adminActivityRepo.findMany(params);
 
     const userIds = [...new Set(rows.map((row) => row.userId))];
-    const users = await this.prismaService.user.findMany({
-      where: { id: { in: userIds } },
-      select: { id: true, name: true, email: true },
-    });
-    const userById = new Map(users.map((u) => [u.id, u]));
+    const users = await this.adminUserRepo.findNamesAndEmailsByIds(userIds);
+    const userById = new Map(users.map((user) => [user.id, user]));
 
-    return {
-      items: rows.map((row) => ({
+    return toPage(
+      rows.map((row) => ({
         id: row.id,
         userId: row.userId,
-        userName: userById.get(row.userId)?.name ?? '—',
+        userName: userById.get(row.userId)?.name ?? UNKNOWN_NAME,
         userEmail: userById.get(row.userId)?.email ?? null,
         action: row.action,
         targetType: row.targetType,
@@ -60,18 +35,12 @@ export class AdminActivityService {
         createdAt: row.createdAt,
       })),
       total,
-      page: params.page,
-      pageSize: params.pageSize,
-    };
+      params,
+    );
   }
 
-  // Recent activity for one user (drives the timeline in the user detail drawer).
-  async forUser(userId: string, limit = 30) {
-    const rows = await this.prismaService.userActivityLog.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-    });
+  async listRecentForUser(userId: string) {
+    const rows = await this.adminActivityRepo.findRecentByUser(userId, USER_ACTIVITY_TIMELINE_LIMIT);
     return rows.map((row) => ({
       id: row.id,
       action: row.action,

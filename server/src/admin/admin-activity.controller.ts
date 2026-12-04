@@ -3,9 +3,10 @@ import { Throttle } from '@nestjs/throttler';
 import { ROLE_NAME } from 'src/shared/constants/role.constants';
 import { Roles } from 'src/shared/decorators/roles.decorator';
 import { AdminActivityService } from './admin-activity.service';
+import { ADMIN_THROTTLE } from './admin.constants';
 import { AdminActivityListQueryDTO } from './admin.dto';
 
-@Throttle({ default: { ttl: 60_000, limit: 60 } })
+@Throttle(ADMIN_THROTTLE)
 @Controller('admin')
 @Roles(ROLE_NAME.ADMIN)
 export class AdminActivityController {
@@ -17,7 +18,7 @@ export class AdminActivityController {
   }
 
   @Get('users/:id/activity')
-  forUser(@Param('id') id: string) {
-    return this.adminActivityService.forUser(id);
+  listRecentForUser(@Param('id') id: string) {
+    return this.adminActivityService.listRecentForUser(id);
   }
 }

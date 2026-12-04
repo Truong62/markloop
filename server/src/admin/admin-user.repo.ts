@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma, UserStatus } from 'generated/prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { toSkipTake } from './admin-pagination';
+import type { AdminUpdateUserDTO, AdminUserListQueryDTO } from './admin.dto';
 
 const adminUserSelect = {
   id: true,
@@ -28,6 +30,8 @@ const adminUserDetailSelect = {
   subscription: { select: { tier: true, status: true } },
 } satisfies Prisma.UserSelect;
 
+export const adminOwnerSelect = { id: true, email: true, name: true } satisfies Prisma.UserSelect;
+
 export type AdminUserRow = Prisma.UserGetPayload<{ select: typeof adminUserSelect }>;
 export type AdminUserDetailRow = Prisma.UserGetPayload<{ select: typeof adminUserDetailSelect }>;
 
@@ -35,15 +39,7 @@ export type AdminUserDetailRow = Prisma.UserGetPayload<{ select: typeof adminUse
 export class AdminUserRepo {
   constructor(private readonly prismaService: PrismaService) {}
 
-  async findMany(params: {
-    query?: string;
-    status?: string;
-    roleId?: string;
-    page: number;
-    pageSize: number;
-    sortBy?: 'createdAt' | 'email' | 'name' | 'status';
-    sortDir?: 'asc' | 'desc';
-  }): Promise<{ rows: AdminUserRow[]; total: number }> {
+  async findMany(params: AdminUserListQueryDTO): Promise<{ rows: AdminUserRow[]; total: number }> {
     const where: Prisma.UserWhereInput = {
       ...(params.status ? { status: params.status as UserStatus } : {}),
       ...(params.roleId ? { roleId: params.roleId } : {}),
@@ -61,9 +57,8 @@ export class AdminUserRepo {
       this.prismaService.user.findMany({
         where,
         select: adminUserSelect,
-        orderBy: { [params.sortBy ?? 'createdAt']: params.sortDir ?? 'desc' },
-        skip: (params.page - 1) * params.pageSize,
-        take: params.pageSize,
+        orderBy: { [params.sortBy ?? 'createdAt']: params.sortDir },
+        ...toSkipTake(params),
       }),
       this.prismaService.user.count({ where }),
     ]);
@@ -74,7 +69,21 @@ export class AdminUserRepo {
     return this.prismaService.user.findUnique({ where: { id }, select: adminUserDetailSelect });
   }
 
-  update(id: string, data: { status?: UserStatus; roleId?: string }): Promise<AdminUserRow> {
+  findNamesByIds(ids: string[]): Promise<{ id: string; name: string }[]> {
+    return this.prismaService.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+  }
+
+  findNamesAndEmailsByIds(ids: string[]): Promise<{ id: string; name: string; email: string }[]> {
+    return this.prismaService.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, email: true },
+    });
+  }
+
+  update(id: string, data: AdminUpdateUserDTO): Promise<AdminUserRow> {
     return this.prismaService.user.update({ where: { id }, data, select: adminUserSelect });
   }
 
@@ -89,12 +98,13 @@ export class AdminUserRepo {
     });
   }
 
-  findActiveDeviceId(userId: string): Promise<{ id: string } | null> {
-    return this.prismaService.device.findFirst({
+  async findActiveDeviceId(userId: string): Promise<string | null> {
+    const device = await this.prismaService.device.findFirst({
       where: { userId, isActive: true },
       select: { id: true },
       orderBy: { lastActive: 'desc' },
     });
+    return device?.id ?? null;
   }
 
   async findLastSeen(userId: string): Promise<Date | null> {

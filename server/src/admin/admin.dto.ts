@@ -1,8 +1,9 @@
-import { FeatureRequestStatus } from 'generated/prisma/client';
+import { FeatureRequestStatus, ProjectVisibility, UserStatus } from 'generated/prisma/client';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { MS_PER_DAY } from './admin.constants';
 
-export const PaginationQuerySchema = z.object({
+const PaginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -27,14 +28,14 @@ export class AdminProjectListQueryDTO extends createZodDto(
     query: z.string().optional(),
     ownerId: z.string().optional(),
     workspaceId: z.string().optional(),
-    visibility: z.enum(['PUBLIC', 'PRIVATE']).optional(),
+    visibility: z.enum(ProjectVisibility).optional(),
     enabled: z.coerce.boolean().optional(),
   }).extend(sortSchema(['createdAt', 'name']).shape),
 ) {}
 
 export class AdminUpdateUserDTO extends createZodDto(
   z.object({
-    status: z.enum(['PENDING', 'ACTIVE', 'INACTIVE', 'BLOCKED']).optional(),
+    status: z.enum(UserStatus).optional(),
     roleId: z.string().optional(),
   }),
 ) {}
@@ -42,7 +43,7 @@ export class AdminUpdateUserDTO extends createZodDto(
 export class AdminUpdateProjectDTO extends createZodDto(
   z.object({
     enabled: z.boolean().optional(),
-    visibility: z.enum(['PUBLIC', 'PRIVATE']).optional(),
+    visibility: z.enum(ProjectVisibility).optional(),
   }),
 ) {}
 
@@ -111,7 +112,7 @@ export class AdminAnalyticsQueryDTO extends createZodDto(
       (q) =>
         !q.from ||
         !q.to ||
-        (q.from <= q.to && (q.to.getTime() - q.from.getTime()) / 86_400_000 <= MAX_ANALYTICS_SPAN_DAYS),
+        (q.from <= q.to && (q.to.getTime() - q.from.getTime()) / MS_PER_DAY <= MAX_ANALYTICS_SPAN_DAYS),
       { message: `from must be <= to and span at most ${MAX_ANALYTICS_SPAN_DAYS} days` },
     ),
 ) {}

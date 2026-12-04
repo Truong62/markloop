@@ -1,35 +1,56 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from 'generated/prisma/client';
-import { PrismaService } from 'src/prisma/prisma.service';
+import type { AdminActor } from './admin-actor.decorator';
+import { AdminAuditRepo } from './admin-audit.repo';
 
-// actorId + request origin, threaded from the controller so every admin mutation is attributable.
-export type AdminActor = { id: string; ip?: string; userAgent?: string };
+export type AdminAuditAction =
+  | 'user.update'
+  | 'user.delete'
+  | 'user.impersonate'
+  | 'project.update'
+  | 'project.delete'
+  | 'workspace.transfer_ownership'
+  | 'workspace.delete'
+  | 'subscription.cancel'
+  | 'plan.update'
+  | 'discount.create'
+  | 'discount.delete'
+  | 'promo.feature'
+  | 'promo.unfeature'
+  | 'featureRequest.create'
+  | 'featureRequest.update'
+  | 'featureRequest.delete';
+
+export type AdminAuditTargetType =
+  | 'user'
+  | 'project'
+  | 'workspace'
+  | 'subscription'
+  | 'plan'
+  | 'discount'
+  | 'featuredPromo'
+  | 'featureRequest';
 
 @Injectable()
 export class AuditService {
-  constructor(private readonly prismaService: PrismaService) {}
+  constructor(private readonly adminAuditRepo: AdminAuditRepo) {}
 
-  // ip/userAgent are folded into metadata (AdminAuditLog has no dedicated columns) so every admin
-  // mutation carries its origin without a schema change.
   log(
     actor: AdminActor,
-    action: string,
-    targetType: string,
+    action: AdminAuditAction,
+    targetType: AdminAuditTargetType,
     targetId: string,
     metadata?: Record<string, unknown>,
   ) {
-    const merged =
+    const mergedMetadata =
       actor.ip || actor.userAgent
         ? { ...metadata, _ip: actor.ip ?? null, _userAgent: actor.userAgent ?? null }
         : metadata;
-    return this.prismaService.adminAuditLog.create({
-      data: {
-        actorId: actor.id,
-        action,
-        targetType,
-        targetId,
-        metadata: (merged ?? undefined) as Prisma.InputJsonValue | undefined,
-      },
+    return this.adminAuditRepo.create({
+      actorId: actor.id,
+      action,
+      targetType,
+      targetId,
+      metadata: mergedMetadata,
     });
   }
 }

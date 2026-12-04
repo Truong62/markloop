@@ -1,23 +1,30 @@
 import { Injectable } from '@nestjs/common';
-import { UserStatus } from 'generated/prisma/client';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { RealtimeGateway } from 'src/realtime/realtime.gateway';
 import { InMemoryCacheService } from 'src/shared/service/in-memory-cache.service';
+import { AdminStatsRepo } from './admin-stats.repo';
 
+const STATS_CACHE_KEY = 'admin:stats';
 const STATS_TTL_MS = 2 * 60 * 1000;
 
 @Injectable()
 export class AdminStatsService {
   constructor(
-    private readonly prismaService: PrismaService,
+    private readonly adminStatsRepo: AdminStatsRepo,
     private readonly cache: InMemoryCacheService,
+    private readonly realtimeGateway: RealtimeGateway,
   ) {}
 
   getStats() {
-    return this.cache.getOrSet('admin:stats', STATS_TTL_MS, () => this.computeStats());
+    return this.cache.getOrSet(STATS_CACHE_KEY, STATS_TTL_MS, () => this.computeStats());
+  }
+
+  getPresence() {
+    const userIds = this.realtimeGateway.getOnlineUserIds();
+    return { online: userIds.length, userIds };
   }
 
   private async computeStats() {
-    const [
+    const {
       totalUsers,
       activeUsers,
       blockedUsers,
@@ -26,20 +33,7 @@ export class AdminStatsService {
       enabledProjects,
       workspaces,
       subscriptions,
-    ] = await Promise.all([
-      this.prismaService.user.count(),
-      this.prismaService.user.count({ where: { status: UserStatus.ACTIVE } }),
-      this.prismaService.user.count({ where: { status: UserStatus.BLOCKED } }),
-      this.prismaService.user.count({ where: { status: UserStatus.PENDING } }),
-      this.prismaService.project.count(),
-      this.prismaService.project.count({ where: { enabled: true } }),
-      this.prismaService.workspace.count(),
-      this.prismaService.subscription.groupBy({
-        by: ['tier'],
-        where: { status: 'ACTIVE' },
-        _count: true,
-      }),
-    ]);
+    } = await this.adminStatsRepo.findCounts();
 
     const byTier: Record<string, number> = {};
     let activeSubscriptions = 0;
